@@ -14,13 +14,15 @@ import type {
   WeekGoalType,
   WeekGoalUnit,
   WeekPurposeId,
-  Workout
+  Workout,
+  WorkoutTemplate
 } from "../../types/domain";
 import { addDays, daysBetween } from "../../lib/dates";
 import { defaultForm, defaultGoalForm, formToPayload, goalFormToPayload, optionalNumber } from "../../lib/forms";
 import { comparisonMileage, formatNumber, labelForWorkoutType } from "../../lib/formatters";
 import { roundToTenth } from "../../lib/numbers";
-import { sessionTypeForWorkout, weekPurposes } from "../../lib/options";
+import { sessionTypeForWorkout, sessionTypes, weekPurposes } from "../../lib/options";
+import { prescriptionTotals, scalePrescriptionDistance } from "../../lib/prescriptions";
 import { formatDurationSeconds, paceInputFromMetrics } from "../../lib/workoutMetrics";
 
 export function buildPlanWeekDraft(week: TrainingWeek, weekStack: Record<string, TrainingWeek>): PlanWeekDraft {
@@ -75,10 +77,14 @@ export function rebuildPlanWeekDraftForStartingPoint(
   const sourceWeek = startingPoint === "existing" ? currentWeek ?? weekStack[draft.weekStartDate] : priorWeek ?? null;
   const loadSourceWeek = priorWeek ?? null;
   const planTargetMileage = targetWeek?.targetMileage ?? null;
-  const sourceWorkouts =
+  const sourceWorkoutsWithIdentity =
     startingPoint === "blank" || !sourceWeek
       ? []
       : draftWorkoutsFromWeek(sourceWeek, draft.weekStartDate);
+  const sourceWorkouts =
+    startingPoint === "existing"
+      ? sourceWorkoutsWithIdentity
+      : sourceWorkoutsWithIdentity.map(({ id: _id, version: _version, ...workout }) => workout);
   const loadSuggestion =
     planTargetMileage !== null
       ? planTargetLoad(planTargetMileage, loadBaselineMileageOrNull(loadSourceWeek))
@@ -121,7 +127,11 @@ export function findPriorUsableWeek(weekStartDate: string, weekStack: Record<str
 }
 
 export function isUsablePriorWeek(week: TrainingWeek) {
-  return week.workouts.length > 0 || week.actualActivities.length > 0;
+  return (
+    week.workouts.length > 0 ||
+    (week.performedSessions?.some((session) => session.recordings.length > 0) ?? false) ||
+    week.actualActivities.length > 0
+  );
 }
 
 export function loadBaselineMileageOrNull(week: TrainingWeek | null | undefined) {
@@ -179,6 +189,34 @@ export function draftWorkoutsFromWeek(sourceWeek: TrainingWeek, targetWeekStartD
     });
   }
 
+  const recordedSessions = (sourceWeek.performedSessions ?? []).filter(
+    (session) => session.recordings.length > 0
+  );
+  if (recordedSessions.length) {
+    const activitiesById = new Map(sourceWeek.actualActivities.map((activity) => [activity.id, activity]));
+    return recordedSessions
+      .filter((session) => !["skipped", "missed"].includes(session.outcome))
+      .map((session) => {
+        const dayOffset = daysBetween(sourceWeek.weekStartDate, session.occurredAt.slice(0, 10));
+        const recordingNames = session.recordings
+          .map((recording) => activitiesById.get(recording.stravaActivityId)?.name)
+          .filter((name): name is string => Boolean(name));
+        const sport = session.sport;
+        const distanceMiles = (session.totalDistanceMeters ?? 0) / 1609.344;
+        return {
+          ...defaultForm(addDays(targetWeekStartDate, dayOffset)),
+          draftId: draftId("workout"),
+          title: recordingNames.join(" + ") || `Strava ${sport.replaceAll("_", " ")}`,
+          sport,
+          workoutType: sport === "strength" ? "strength" : sport === "mobility" ? "mobility" : session.intensityCategory === "workout" ? "tempo" : "easy",
+          intensityCategory: session.intensityCategory ?? (sport === "strength" ? "strength" : "easy"),
+          plannedDistance: sport === "run" && distanceMiles > 0 ? String(roundToTenth(distanceMiles)) : "",
+          plannedDuration: session.totalDurationSeconds ? formatDurationSeconds(session.totalDurationSeconds) : "",
+          purpose: "Seeded from reconciled completed work"
+        };
+      });
+  }
+
   return sourceWeek.actualActivities.map((activity) => {
     const dayOffset = daysBetween(sourceWeek.weekStartDate, activity.activityDate);
     return {
@@ -197,6 +235,7 @@ export function draftWorkoutsFromWeek(sourceWeek: TrainingWeek, targetWeekStartD
 export function workoutDraftFromWorkout(workout: Workout, plannedDate: string): PlanWeekWorkoutDraft {
   const sessionType = sessionTypeForWorkout(workout);
   return {
+    id: workout.id,
     draftId: draftId("workout"),
     plannedDate,
     title: workout.title,
@@ -212,7 +251,9 @@ export function workoutDraftFromWorkout(workout: Workout, plannedDate: string): 
     purpose: workout.purpose,
     instructions: workout.instructions,
     notes: workout.notes,
-    status: "planned"
+    status: workout.status,
+    prescription: workout.prescription ?? null,
+    version: workout.version
   };
 }
 
@@ -232,25 +273,85 @@ export function restWorkoutDraft(plannedDate: string): PlanWeekWorkoutDraft {
 export function newWorkoutDraft(plannedDate: string): PlanWeekWorkoutDraft {
   return {
     ...defaultForm(plannedDate),
-    draftId: draftId("workout"),
-    title: "Easy run",
-    purpose: "Aerobic training"
+    draftId: draftId("workout")
   };
 }
 
-export function scaleDraftWorkoutsToMileage(workouts: PlanWeekWorkoutDraft[], targetMileage: number) {
-  const currentMileage = sumDraftRunDistance(workouts);
-  if (!currentMileage || !targetMileage) {
+export function workoutDraftFromTemplate(
+  template: WorkoutTemplate,
+  plannedDate: string,
+  easyPaceSecondsPerMile = 600
+): PlanWeekWorkoutDraft {
+  const matchingType =
+    sessionTypes.find((option) => option.workoutType === template.workoutType) ??
+    sessionTypes.find((option) => option.value === "run:other")!;
+  const totals = prescriptionTotals(template.prescription, {
+    easyPaceSecondsPerMile,
+    workoutType: template.workoutType
+  });
+  return {
+    ...defaultForm(plannedDate),
+    draftId: draftId("workout"),
+    title: template.name,
+    sport: matchingType.sport,
+    workoutType: matchingType.workoutType,
+    intensityCategory: matchingType.intensityCategory,
+    plannedDistance:
+      matchingType.sport === "run" && totals.estimatedDistance
+        ? String(roundToTenth(totals.estimatedDistance / 1609.344))
+        : "",
+    plannedDuration:
+      totals.estimatedDuration ? formatDurationSeconds(totals.estimatedDuration) : "",
+    purpose: template.purpose,
+    instructions: template.instructions,
+    prescription: structuredClone(template.prescription)
+  };
+}
+
+export function canAdjustDraftWorkout(
+  workout: PlanWeekWorkoutDraft,
+  sourceWeek?: TrainingWeek,
+  today?: string
+) {
+  return (!today || workout.plannedDate >= today) &&
+    !(sourceWeek?.performedSessions ?? []).some(
+      (session) => session.recordings.length > 0 && session.plannedWorkoutId === workout.id
+    );
+}
+
+export function scaleDraftWorkoutsToMileage(
+  workouts: PlanWeekWorkoutDraft[],
+  targetMileage: number,
+  context?: { sourceWeek: TrainingWeek; today: string }
+) {
+  const remainingWorkouts = context
+    ? workouts.filter((workout) => workout.plannedDate >= context.today &&
+      !(context.sourceWeek.performedSessions ?? []).some((session) =>
+        session.recordings.length > 0 && session.plannedWorkoutId === workout.id &&
+        session.outcome !== "unresolved"
+      ))
+    : workouts;
+  const adjustableWorkouts = remainingWorkouts.filter((workout) =>
+    effectiveWorkoutSport(workout) === "run" &&
+    canAdjustDraftWorkout(workout, context?.sourceWeek, context?.today) &&
+    (!workout.prescription || prescriptionTotals(workout.prescription).distanceComplete)
+  );
+  const fixedMileage = sumDraftRunDistance(remainingWorkouts.filter((workout) => !adjustableWorkouts.includes(workout)));
+  const availableMileage = targetMileage - (context?.sourceWeek.actualMileage ?? 0) - fixedMileage;
+  const currentMileage = sumDraftRunDistance(adjustableWorkouts);
+  if (!currentMileage || availableMileage <= 0) {
     return workouts;
   }
-  const scale = targetMileage / currentMileage;
+  const scale = availableMileage / currentMileage;
   return workouts.map((workout) => {
-    if (effectiveWorkoutSport(workout) !== "run") {
+    if (!adjustableWorkouts.includes(workout)) {
       return workout;
     }
+    const plannedDistance = roundToTenth(Number(workout.plannedDistance || 0) * scale);
     return {
       ...workout,
-      plannedDistance: String(roundToTenth(Number(workout.plannedDistance || 0) * scale))
+      plannedDistance: String(plannedDistance),
+      prescription: scalePrescriptionDistance(workout.prescription, plannedDistance) ?? null
     };
   });
 }
@@ -501,7 +602,7 @@ export function numericAlignment(id: string, label: string, value: number, goal:
   };
 }
 
-export function planWeekDraftToPayload(draft: PlanWeekDraft) {
+export function planWeekDraftToPayload(draft: PlanWeekDraft, sourceWeek?: TrainingWeek) {
   const retainedGoals = draft.goals.filter((goal) => goal.source !== "workouts");
   const retainedGoalKeys = new Set(retainedGoals.map(goalIdentityKey));
   const scheduleGoals = deriveGoalDraftsFromSchedule(draft, "Schedule").filter(
@@ -513,17 +614,27 @@ export function planWeekDraftToPayload(draft: PlanWeekDraft) {
     customPurpose: "",
     targetLongRunDistance: optionalNumber(goals.find((goal) => goal.category === "long_run" && goal.goalType === "achievement")?.targetValue ?? ""),
     workouts: draft.workouts.map((workout) => {
+      const original = sourceWeek?.workouts.find((candidate) => candidate.id === workout.id);
+      if (original && (sourceWeek?.performedSessions ?? []).some(
+        (session) => session.recordings.length > 0 && session.plannedWorkoutId === original.id
+      )) {
+        return { ...original, expectedVersion: original.version };
+      }
       const sessionType = sessionTypeForWorkout(workout);
-      return formToPayload({
-        ...workout,
-        sport: sessionType.sport,
-        workoutType: sessionType.workoutType,
-        intensityCategory: sessionType.intensityCategory,
-        plannedDistance: sessionType.sport === "run" ? workout.plannedDistance : "",
-        plannedPace: sessionType.sport === "run" ? workout.plannedPace : ""
-      });
+      return {
+        ...(workout.id ? { id: workout.id } : {}),
+        ...formToPayload({
+          ...workout,
+          sport: sessionType.sport,
+          workoutType: sessionType.workoutType,
+          intensityCategory: sessionType.intensityCategory,
+          plannedDistance: sessionType.sport === "run" ? workout.plannedDistance : "",
+          plannedPace: sessionType.sport === "run" ? workout.plannedPace : ""
+        })
+      };
     }),
     goals: goals.map((goal) => ({
+      id: goal.id,
       ...goalFormToPayload({ ...goal, weekId: draft.weekId }),
       label: goalLabelFromDraft(goal),
       source: goal.source

@@ -1,7 +1,9 @@
 import { formatNumber } from "../../lib/formatters";
 import { daysBetween } from "../../lib/dates";
+import { actualPerformedSessions } from "../../lib/weekMetrics";
 import type {
   Mesocycle,
+  MesocyclePhase,
   PlanWeekSummary,
   RecurringGoal,
   TrainingPlan,
@@ -30,6 +32,10 @@ export type PlanRule = {
   category: WeekGoalCategory | null;
   metricKey: WeekGoalMetric | null;
   threshold: number | null;
+  origin: "baseline" | "plan" | "phase";
+  originLabel: string;
+  phaseScope?: MesocyclePhase | null;
+  excludedPhases?: MesocyclePhase[];
 };
 
 export type RuleWeekInput = {
@@ -48,6 +54,10 @@ export type RuleEvaluation = {
   reason: string;
   metrics?: string;
   relatedWorkoutIds: string[];
+  category?: WeekGoalCategory | null;
+  metricKey?: WeekGoalMetric | null;
+  origin?: PlanRule["origin"];
+  originLabel?: string;
 };
 
 export const ruleStatusLabels: Record<RuleStatus, string> = {
@@ -95,7 +105,9 @@ export function buildPlanRules({
   defaultGoals: RecurringGoal[];
   plan: TrainingPlan | null;
 }): PlanRule[] {
-  const activeGoals = [...defaultGoals, ...(plan?.recurringGoals ?? [])];
+  const planGoals = plan?.recurringGoals ?? [];
+  const phaseGoals = planGoals.filter((goal) => goal.mesocyclePhase);
+  const activeGoals = [...planGoals.filter((goal) => !goal.mesocyclePhase), ...defaultGoals];
   const restGoal = matchGoal(activeGoals, "rest_day_count", "recovery", "at_least");
   const hardGoal = matchGoal(activeGoals, "hard_training_day_count", "quality", "at_most");
   const longRunPercentGoal =
@@ -110,6 +122,15 @@ export function buildPlanRules({
   const restMinimum = goalMinimum(restGoal) ?? 1;
   const hardLimit = goalLimit(hardGoal) ?? 2;
   const longRunLimit = goalLimit(longRunPercentGoal) ?? 30;
+  const originFor = (goal: RecurringGoal | null, fallback = "Training preference") => {
+    if (!goal) {
+      return { origin: "baseline" as const, originLabel: fallback };
+    }
+    if (plan?.recurringGoals.some((candidate) => candidate.id === goal.id)) {
+      return { origin: "plan" as const, originLabel: `${plan.name} plan` };
+    }
+    return { origin: "baseline" as const, originLabel: "Training preference" };
+  };
 
   const rules: PlanRule[] = [
     {
@@ -119,7 +140,9 @@ export function buildPlanRules({
       goalType: restGoal?.goalType ?? "guardrail",
       category: "recovery",
       metricKey: "rest_day_count",
-      threshold: restMinimum
+      threshold: restMinimum,
+      excludedPhases: overriddenPhases(phaseGoals, "rest_day_count"),
+      ...originFor(restGoal)
     },
     {
       id: "hard-days",
@@ -128,7 +151,9 @@ export function buildPlanRules({
       goalType: hardGoal?.goalType ?? "guardrail",
       category: "quality",
       metricKey: "hard_training_day_count",
-      threshold: hardLimit
+      threshold: hardLimit,
+      excludedPhases: overriddenPhases(phaseGoals, "hard_training_day_count"),
+      ...originFor(hardGoal)
     },
     {
       id: "long-run-percent",
@@ -137,7 +162,9 @@ export function buildPlanRules({
       goalType: longRunPercentGoal?.goalType ?? "guardrail",
       category: "long_run",
       metricKey: "long_run_share",
-      threshold: longRunLimit
+      threshold: longRunLimit,
+      excludedPhases: overriddenPhases(phaseGoals, "long_run_share"),
+      ...originFor(longRunPercentGoal)
     },
     {
       id: "long-run-scheduled",
@@ -146,9 +173,18 @@ export function buildPlanRules({
       goalType: "achievement",
       category: "long_run",
       metricKey: "longest_run_distance",
-      threshold: null
+      threshold: null,
+      origin: plan ? "plan" : "baseline",
+      originLabel: plan ? `${plan.name} plan` : "Training preference"
     }
   ];
+
+  phaseGoals.forEach((goal) => {
+    const phaseRule = planRuleForPhaseGoal(goal);
+    if (phaseRule) {
+      rules.push(phaseRule);
+    }
+  });
 
   if (plan?.mesocycles.some((mesocycle) => mesocycle.downWeekCadence)) {
     rules.push({
@@ -158,7 +194,9 @@ export function buildPlanRules({
       goalType: "guardrail",
       category: null,
       metricKey: null,
-      threshold: null
+      threshold: null,
+      origin: "phase",
+      originLabel: "Training phase"
     });
   }
 
@@ -177,8 +215,26 @@ export function evaluateRule(rule: PlanRule, input: RuleWeekInput, today: string
     weekId: week.id,
     weekStartDate: week.weekStartDate,
     weekEndDate: week.weekEndDate,
-    relatedWorkoutIds: [] as string[]
+    relatedWorkoutIds: [] as string[],
+    category: rule.category,
+    metricKey: rule.metricKey,
+    origin: rule.origin,
+    originLabel: rule.originLabel
   };
+
+  const weekPhase = input.mesocycle?.phase ?? input.summary?.mesocyclePhase ?? null;
+  if (
+    (rule.phaseScope && weekPhase !== rule.phaseScope) ||
+    (weekPhase && rule.excludedPhases?.includes(weekPhase))
+  ) {
+    return {
+      ...base,
+      status: "not_applicable",
+      reason: rule.phaseScope
+        ? `This check applies only during the ${phaseName(rule.phaseScope)} phase.`
+        : "A phase-specific check applies this week."
+    };
+  }
 
   const overrideGoal = findOverrideGoal(rule, week);
   if (overrideGoal) {
@@ -277,7 +333,7 @@ function evaluateRestDays(rule: PlanRule, week: TrainingWeek, basis: EvaluationB
   const word = basis === "actual" ? "taken" : "planned";
   const activeDates =
     basis === "actual"
-      ? new Set(week.actualActivities.map((activity) => activity.activityDate))
+      ? new Set(actualTrainingDates(week))
       : new Set(week.workouts.filter((workout) => workout.sport !== "rest").map((workout) => workout.plannedDate));
   const restDays = 7 - activeDates.size;
   const metrics = withNote(`${restDays} rest ${pluralDay(restDays)} ${word} · minimum ${formatNumber(minimum)}`, note);
@@ -494,6 +550,74 @@ function matchGoal(
   );
 }
 
+function overriddenPhases(goals: RecurringGoal[], metricKey: WeekGoalMetric): MesocyclePhase[] {
+  return Array.from(
+    new Set(
+      goals
+        .filter((goal) => goal.mesocyclePhase && planRuleForPhaseGoal(goal)?.metricKey === metricKey)
+        .map((goal) => goal.mesocyclePhase!)
+    )
+  );
+}
+
+function planRuleForPhaseGoal(goal: RecurringGoal): PlanRule | null {
+  const phaseScope = goal.mesocyclePhase;
+  if (!phaseScope) {
+    return null;
+  }
+  const metricKey = recurringGoalMetric(goal);
+  const kind: RuleKind | null =
+    metricKey === "rest_day_count" && goal.evaluationMode === "at_least"
+      ? "rest_days"
+      : metricKey === "hard_training_day_count" && goal.evaluationMode === "at_most"
+        ? "hard_days"
+        : metricKey === "long_run_share" && goal.evaluationMode === "at_most"
+          ? "long_run_percent"
+          : null;
+  if (!kind) {
+    return null;
+  }
+  const threshold = kind === "rest_days" ? goalMinimum(goal) : goalLimit(goal);
+  if (threshold === null) {
+    return null;
+  }
+  return {
+    id: `${kind}-${goal.id}`,
+    kind,
+    label: goal.label,
+    goalType: goal.goalType,
+    category: goal.category,
+    metricKey,
+    threshold,
+    origin: "phase",
+    originLabel: `${phaseName(phaseScope)} phase`,
+    phaseScope
+  };
+}
+
+function recurringGoalMetric(goal: RecurringGoal): WeekGoalMetric | null {
+  if (goal.metricKey) {
+    return goal.metricKey;
+  }
+  if (goal.category === "recovery" && goal.unit === "days") {
+    return "rest_day_count";
+  }
+  if (goal.category === "quality" && ["days", "sessions"].includes(goal.unit)) {
+    return "hard_training_day_count";
+  }
+  if (goal.category === "long_run" && goal.unit === "percent") {
+    return "long_run_share";
+  }
+  return null;
+}
+
+function phaseName(phase: MesocyclePhase) {
+  return phase
+    .split("_")
+    .map((part) => `${part[0]?.toUpperCase() ?? ""}${part.slice(1)}`)
+    .join(" ");
+}
+
 function goalMinimum(goal: RecurringGoal | null) {
   return goal ? goal.minAcceptable ?? goal.targetValue : null;
 }
@@ -582,24 +706,91 @@ function plannedLongRunCandidate(week: TrainingWeek): LongRunCandidate | null {
 }
 
 function longestActualRun(week: TrainingWeek): LongRunCandidate | null {
-  const activity = week.actualActivities
-    .filter((candidate) => /run/i.test(candidate.sportType) && candidate.distanceMiles > 0)
-    .sort((left, right) => right.distanceMiles - left.distanceMiles)[0];
-  return activity ? { distance: activity.distanceMiles, title: activity.name, workoutId: null } : null;
+  const sessions = actualPerformedSessions(week);
+  const groupedActivityIds = new Set(
+    sessions.flatMap((session) => session.recordings.map((recording) => recording.stravaActivityId))
+  );
+  const sessionRuns: LongRunCandidate[] = sessions
+    .filter(
+      (session) =>
+        session.sport === "run" &&
+        session.recordings.length > 0 &&
+        !["skipped", "missed"].includes(session.outcome) &&
+        (session.totalDistanceMeters ?? 0) > 0
+    )
+    .map((session) => {
+      const workout = week.workouts.find((item) => item.id === session.plannedWorkoutId);
+      return {
+        distance: (session.totalDistanceMeters ?? 0) / 1609.344,
+        title: workout?.title ?? "Completed run",
+        workoutId: workout?.id ?? null
+      };
+    });
+  const ungroupedRuns: LongRunCandidate[] = week.actualActivities
+    .filter(
+      (activity) =>
+        !groupedActivityIds.has(activity.id) &&
+        /run/i.test(activity.sportType) &&
+        activity.distanceMiles > 0
+    )
+    .map((activity) => ({ distance: activity.distanceMiles, title: activity.name, workoutId: null }));
+  return [...sessionRuns, ...ungroupedRuns].sort((left, right) => right.distance - left.distance)[0] ?? null;
 }
 
 function actualHardDates(week: TrainingWeek) {
-  return Array.from(
-    new Set(
-      week.actualActivities
-        .filter((activity) => QUALITY_NAME_PATTERN.test(`${activity.sportType} ${activity.name}`))
-        .map((activity) => activity.activityDate)
+  const sessions = actualPerformedSessions(week);
+  const groupedActivityIds = new Set(
+    sessions.flatMap((session) => session.recordings.map((recording) => recording.stravaActivityId))
+  );
+  const workoutsById = new Map(week.workouts.map((workout) => [workout.id, workout]));
+  const sessionDates = sessions
+    .filter((session) => {
+      if (["skipped", "missed"].includes(session.outcome)) return false;
+      if (["workout", "race"].includes(session.intensityCategory ?? "")) return true;
+      const workout = workoutsById.get(session.plannedWorkoutId ?? "");
+      return Boolean(
+        workout &&
+        ["as_planned", "moved"].includes(session.outcome) &&
+        isQualityWorkout(workout)
+      );
+    })
+    .map((session) => session.occurredAt.slice(0, 10));
+  const ungroupedActivityDates = week.actualActivities
+    .filter(
+      (activity) =>
+        !groupedActivityIds.has(activity.id) &&
+        QUALITY_NAME_PATTERN.test(`${activity.sportType} ${activity.name}`)
     )
+    .map((activity) => activity.activityDate);
+  return Array.from(
+    new Set([...sessionDates, ...ungroupedActivityDates])
   ).sort();
 }
 
 function hasActualWork(week: TrainingWeek) {
-  return week.actualActivities.length > 0 || week.actualMileage > 0;
+  return (
+    actualPerformedSessions(week).length > 0 ||
+    week.actualActivities.length > 0 ||
+    week.actualMileage > 0
+  );
+}
+
+function actualTrainingDates(week: TrainingWeek) {
+  const sessions = actualPerformedSessions(week);
+  const groupedActivityIds = new Set(
+    sessions.flatMap((session) => session.recordings.map((recording) => recording.stravaActivityId))
+  );
+  return [
+    ...sessions
+      .filter(
+        (session) =>
+          !["skipped", "missed"].includes(session.outcome)
+      )
+      .map((session) => session.occurredAt.slice(0, 10)),
+    ...week.actualActivities
+      .filter((activity) => !groupedActivityIds.has(activity.id))
+      .map((activity) => activity.activityDate)
+  ];
 }
 
 function hasBackToBackDates(sortedDates: string[]) {

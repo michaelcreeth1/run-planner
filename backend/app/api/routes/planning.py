@@ -9,13 +9,21 @@ from app.db.session import get_db
 from app.goal_metrics import goal_metric_catalog
 from app.models.planning import AthleteAccount
 from app.schemas.planning import (
+    MatchSuggestion,
+    PerformedSessionRead,
     PlannedWorkoutCreate,
+    PlannedWorkoutDuplicate,
     PlannedWorkoutMove,
     PlannedWorkoutRead,
+    PlannedWorkoutSwap,
     PlannedWorkoutUpdate,
     PlanWeekSave,
+    PrescriptionTotals,
+    ReconciliationUpdate,
     RecurringGoalRead,
     RecurringGoalSpec,
+    ScheduleTemplateRequest,
+    TrainingPaceEstimate,
     TrainingTimelineRead,
     TrainingWeekPatch,
     TrainingWeekRead,
@@ -23,12 +31,34 @@ from app.schemas.planning import (
     WeekGoalRead,
     WeekGoalUpdate,
     WeekListRead,
+    WorkoutPrescription,
+    WorkoutTemplateCreate,
+    WorkoutTemplateRead,
+    WorkoutTemplateUpdate,
 )
 from app.services import planning
 
 router = APIRouter(tags=["planning"])
 DbSession = Annotated[Session, Depends(get_db)]
 CurrentProfile = Annotated[AthleteAccount, Depends(require_current_profile)]
+
+
+@router.post("/prescriptions/preview", response_model=PrescriptionTotals)
+def preview_prescription(
+    payload: WorkoutPrescription,
+    db: DbSession,
+    profile: CurrentProfile,
+) -> dict:
+    pace = planning.training_pace_estimate(db, profile.id)
+    return planning.prescription_totals(
+        payload,
+        easy_pace_seconds_per_mile=pace["easy_pace_seconds_per_mile"],
+    )
+
+
+@router.get("/training-pace-estimate", response_model=TrainingPaceEstimate)
+def get_training_pace_estimate(db: DbSession, profile: CurrentProfile) -> dict:
+    return planning.training_pace_estimate(db, profile.id)
 
 
 @router.get("/goal-metrics")
@@ -213,5 +243,115 @@ def move_planned_workout(
 
 
 @router.post("/planned-workouts/{workout_id}/duplicate", response_model=PlannedWorkoutRead)
-def duplicate_planned_workout(workout_id: str, db: DbSession, profile: CurrentProfile):
-    return planning.duplicate_workout(db, workout_id, profile.id)
+def duplicate_planned_workout(
+    workout_id: str,
+    db: DbSession,
+    profile: CurrentProfile,
+    payload: PlannedWorkoutDuplicate | None = None,
+):
+    return planning.duplicate_workout(
+        db,
+        workout_id,
+        profile.id,
+        payload.planned_date if payload else None,
+    )
+
+
+@router.post("/planned-workouts/{workout_id}/swap", response_model=list[PlannedWorkoutRead])
+def swap_planned_workouts(
+    workout_id: str,
+    payload: PlannedWorkoutSwap,
+    db: DbSession,
+    profile: CurrentProfile,
+):
+    return planning.swap_workouts(
+        db,
+        workout_id,
+        payload.other_workout_id,
+        profile.id,
+        expected_version=payload.expected_version,
+        other_expected_version=payload.other_expected_version,
+    )
+
+
+@router.post("/planned-workouts/{workout_id}/undo-move", response_model=PlannedWorkoutRead)
+def undo_planned_workout_move(
+    workout_id: str,
+    db: DbSession,
+    profile: CurrentProfile,
+):
+    return planning.undo_workout_move(db, workout_id, profile.id)
+
+
+@router.get("/workout-templates", response_model=list[WorkoutTemplateRead])
+def list_workout_templates(db: DbSession, profile: CurrentProfile) -> list[dict]:
+    return [
+        planning.serialize_template(template)
+        for template in planning.list_templates(db, profile.id)
+    ]
+
+
+@router.post(
+    "/workout-templates", response_model=WorkoutTemplateRead, status_code=status.HTTP_201_CREATED
+)
+def create_workout_template(
+    payload: WorkoutTemplateCreate, db: DbSession, profile: CurrentProfile
+) -> dict:
+    return planning.serialize_template(planning.create_template(db, payload, profile.id))
+
+
+@router.patch("/workout-templates/{template_id}", response_model=WorkoutTemplateRead)
+def update_workout_template(
+    template_id: str, payload: WorkoutTemplateUpdate, db: DbSession, profile: CurrentProfile
+) -> dict:
+    return planning.serialize_template(
+        planning.update_template(db, template_id, payload, profile.id)
+    )
+
+
+@router.delete("/workout-templates/{template_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_workout_template(
+    template_id: str, db: DbSession, profile: CurrentProfile
+) -> Response:
+    planning.delete_template(db, template_id, profile.id)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.post("/workout-templates/{template_id}/schedule", response_model=PlannedWorkoutRead)
+def schedule_workout_template(
+    template_id: str, payload: ScheduleTemplateRequest, db: DbSession, profile: CurrentProfile
+):
+    return planning.schedule_template(
+        db, template_id, payload.planned_date, profile.id, payload.title
+    )
+
+
+@router.get("/performed-sessions", response_model=list[PerformedSessionRead])
+def list_sessions(db: DbSession, profile: CurrentProfile) -> list[dict]:
+    return [
+        planning.serialize_performed_session(db, session)
+        for session in planning.list_performed_sessions(db, profile.id)
+    ]
+
+
+@router.get("/performed-sessions/{session_id}", response_model=PerformedSessionRead)
+def get_session(session_id: str, db: DbSession, profile: CurrentProfile) -> dict:
+    return planning.serialize_performed_session(
+        db, planning.get_performed_session(db, session_id, profile.id)
+    )
+
+
+@router.get(
+    "/performed-sessions/{session_id}/match-suggestions", response_model=list[MatchSuggestion]
+)
+def get_match_suggestions(session_id: str, db: DbSession, profile: CurrentProfile) -> list[dict]:
+    return planning.match_suggestions(db, session_id, profile.id)
+
+
+@router.put("/performed-sessions/{session_id}/reconciliation", response_model=PerformedSessionRead)
+def update_reconciliation(
+    session_id: str, payload: ReconciliationUpdate, db: DbSession, profile: CurrentProfile
+) -> dict:
+    return planning.serialize_performed_session(
+        db, planning.reconcile_session(db, session_id, payload, profile.id)
+    )

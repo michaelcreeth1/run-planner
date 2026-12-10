@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { addDays } from "../../lib/dates";
 import type {
   ActualActivity,
+  PerformedSession,
   PlanWeekDraft,
   PlanWeekGoalDraft,
   PlanWeekWorkoutDraft,
@@ -13,6 +14,7 @@ import {
   deriveGoalDraftsFromSchedule,
   draftWorkoutsFromWeek,
   evaluatePlanAlignment,
+  isUsablePriorWeek,
   planWeekDraftToPayload,
   rebuildPlanWeekDraftForStartingPoint,
   scaleDraftWorkoutsToMileage,
@@ -58,6 +60,9 @@ describe("plan week draft helpers", () => {
       title: "Midweek aerobic",
       plannedDistance: "5"
     });
+    expect(copiedDraft.workouts[0].id).toBeUndefined();
+    expect(copiedDraft.workouts[0].version).toBeUndefined();
+    expect(planWeekDraftToPayload(copiedDraft).workouts[0]).not.toHaveProperty("id");
   });
 
   it("treats legacy notes as custom purpose instead of guessing a structured purpose", () => {
@@ -105,6 +110,15 @@ describe("plan week draft helpers", () => {
     });
   });
 
+  it("ignores legacy manual-only sessions as completed training", () => {
+    const sourceWeek = makeWeek("2026-06-22", {
+      performedSessions: [makePerformedSession({ recordings: [] })]
+    });
+
+    expect(isUsablePriorWeek(sourceWeek)).toBe(false);
+    expect(draftWorkoutsFromWeek(sourceWeek, "2026-06-29")).toEqual([]);
+  });
+
   it("scales run mileage while leaving non-run sessions unchanged", () => {
     const strength = makeDraftWorkout({
       sport: "strength",
@@ -127,6 +141,46 @@ describe("plan week draft helpers", () => {
     expect(scaled[0].plannedDistance).toBe("10");
     expect(scaled[1]).toBe(strength);
     expect(scaled[2]).toBe(rest);
+  });
+
+  it("adjusts only remaining editable work using completed actual mileage", () => {
+    const completed = makeDraftWorkout({ id: "completed", draftId: "completed", plannedDistance: "5" });
+    const remaining = makeDraftWorkout({ id: "remaining", draftId: "remaining", plannedDistance: "5" });
+    const missed = makeDraftWorkout({ id: "missed", draftId: "missed", plannedDate: "2026-06-28", plannedDistance: "5" });
+    const sourceWeek = makeWeek("2026-06-29", {
+      actualMileage: 4,
+      performedSessions: [makePerformedSession({
+        plannedWorkoutId: "completed", association: "associated", outcome: "as_planned"
+      })]
+    });
+    const scaled = scaleDraftWorkoutsToMileage([completed, remaining, missed], 12, {
+      sourceWeek, today: "2026-06-29"
+    });
+    expect(scaled[0]).toBe(completed);
+    expect(scaled[1].plannedDistance).toBe("8");
+    expect(scaled[2]).toBe(missed);
+  });
+
+  it("saves recorded workouts exactly even when the draft calculated a display pace", () => {
+    const original = makeWorkout({ id: "recorded", plannedDuration: 2700, plannedPace: null, plannedElevation: 300 });
+    const week = makeWeek("2026-06-29", {
+      workouts: [original],
+      performedSessions: [makePerformedSession({ plannedWorkoutId: original.id, association: "associated", outcome: "as_planned" })]
+    });
+    const draft = buildPlanWeekDraft(week, { [week.weekStartDate]: week });
+    expect(draft.workouts[0].plannedPace).toBe("9:00");
+    const payload = planWeekDraftToPayload(draft, week);
+    expect(payload.workouts[0]).toMatchObject({ id: "recorded", plannedPace: null, plannedElevation: 300, plannedDuration: 2700 });
+  });
+
+  it("keeps duration prescriptions fixed and adjusts the other remaining runs", () => {
+    const timed = makeDraftWorkout({ draftId: "timed", plannedDistance: "3", prescription: {
+      blocks: [{ kind: "step", role: "work", extent: "duration", durationSeconds: 1800, supportingTargets: [], notes: "" }]
+    } });
+    const distance = makeDraftWorkout({ draftId: "distance", plannedDistance: "5" });
+    const scaled = scaleDraftWorkoutsToMileage([timed, distance], 10);
+    expect(scaled[0]).toBe(timed);
+    expect(scaled[1].plannedDistance).toBe("7");
   });
 
   it("derives schedule goals without duplicating shared plan checks", () => {
@@ -292,6 +346,26 @@ describe("plan week draft helpers", () => {
     });
   });
 
+  it("preserves workout and goal identities when an existing week is saved", () => {
+    const draft = makeDraft({
+      hasExistingPlan: true,
+      workouts: [makeDraftWorkout({ id: "workout-existing", version: 4 })],
+      goals: [
+        makeGoalDraft({
+          id: "goal-existing",
+          source: "manual",
+          sourceLabel: "This week",
+          targetValue: "5"
+        })
+      ]
+    });
+
+    const payload = planWeekDraftToPayload(draft);
+
+    expect(payload.workouts[0]).toMatchObject({ id: "workout-existing", expectedVersion: 4 });
+    expect(payload.goals).toEqual(expect.arrayContaining([expect.objectContaining({ id: "goal-existing" })]));
+  });
+
   it("normalizes a strength workout that carries stale running fields", () => {
     const draft = makeDraft({
       workouts: [
@@ -397,6 +471,31 @@ function makeActivity(overrides: Partial<ActualActivity> = {}): ActualActivity {
     distanceMiles: 6.34,
     movingTime: 3000,
     averageHeartrate: null,
+    ...overrides
+  };
+}
+
+function makePerformedSession(overrides: Partial<PerformedSession> = {}): PerformedSession {
+  return {
+    id: "session-1",
+    athleteAccountId: "athlete-1",
+    occurredAt: "2026-06-25T07:00:00",
+    sport: "run",
+    recordings: [{ stravaActivityId: "activity-1", contributesToTotals: true }],
+    manualDistanceMeters: null,
+    manualDurationSeconds: null,
+    plannedWorkoutId: null,
+    prescriptionRevisionId: null,
+    association: "unmatched",
+    matchProvenance: null,
+    outcome: "unresolved",
+    intensityCategory: "easy",
+    evidence: "activity_summary",
+    assessmentNote: "",
+    evidenceChanged: false,
+    version: 1,
+    totalDistanceMeters: 8046.72,
+    totalDurationSeconds: 2700,
     ...overrides
   };
 }

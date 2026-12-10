@@ -2,17 +2,22 @@ import {
   CalendarDays,
   Check,
   CheckCircle2,
+  ChevronDown,
   Copy,
   Target,
   Trash2,
   X
 } from "lucide-react";
+import { useId, useState } from "react";
 import type {
   CompactWeekStatViewModel,
   GoalCardViewModel,
   WeekActionViewModel,
-  WeekCommandCenterViewModel
+  WeekCommandCenterViewModel,
+  WeekMode,
+  WeekProgressViewModel
 } from "../../features/weekGoals/buildWeekCommandCenterViewModel";
+import { formatMileageGap, formatMileageProgress, formatNumber } from "../../lib/formatters";
 
 type WeekCommandCenterProps = {
   viewModel: WeekCommandCenterViewModel;
@@ -20,8 +25,13 @@ type WeekCommandCenterProps = {
 };
 
 export function WeekCommandCenter({ onAction, viewModel }: WeekCommandCenterProps) {
+  const [summaryOpen, setSummaryOpen] = useState(false);
+  const summaryId = useId();
   const showNarrative = viewModel.mode === "planning" && viewModel.narrative.trim().length > 0;
   const showGoalOutcomes = viewModel.mode === "review";
+  const visibleCompactStats = viewModel.progress.targetMiles === null
+    ? viewModel.compactStats
+    : viewModel.compactStats?.filter((stat) => stat.label !== "Mileage");
 
   if (viewModel.isUnplanned) {
     return (
@@ -76,13 +86,27 @@ export function WeekCommandCenter({ onAction, viewModel }: WeekCommandCenterProp
         </div>
       ) : null}
 
+      <WeekProgress mode={viewModel.mode} progress={viewModel.progress} />
+
       {viewModel.primaryGoalCards.length ? <GoalSummaryStrip goals={viewModel.primaryGoalCards} /> : null}
 
-      {viewModel.compactStats?.length ? (
-        <div className={`week-command-stats${showGoalOutcomes ? " week-command-stats--outcomes" : ""}`} aria-label={showGoalOutcomes ? "Past week goal outcomes" : "Week summary"}>
-          {viewModel.compactStats.map((stat) => (
-            <WeekCommandStat key={stat.label} showOutcome={showGoalOutcomes} stat={stat} />
+      {visibleCompactStats?.length ? (
+        <div className="week-training-summary">
+        <button aria-controls={summaryId} aria-expanded={summaryOpen} className="week-training-summary-toggle" type="button" onClick={() => setSummaryOpen((open) => !open)}>
+          Training summary
+          {visibleCompactStats.some((stat) => stat.severity === "danger" || stat.severity === "warning") ? <span>Needs attention</span> : null}
+          <ChevronDown size={16} aria-hidden="true" />
+        </button>
+        <div id={summaryId} data-mobile-expanded={summaryOpen} className={`week-command-stats${showGoalOutcomes ? " week-command-stats--outcomes" : ""}`} aria-label={showGoalOutcomes ? "Past week goal outcomes" : "Week summary"}>
+          {visibleCompactStats.map((stat) => (
+            <WeekCommandStat
+              compact={viewModel.mode === "execution"}
+              key={stat.label}
+              showOutcome={showGoalOutcomes}
+              stat={stat}
+            />
           ))}
+        </div>
         </div>
       ) : null}
 
@@ -90,10 +114,68 @@ export function WeekCommandCenter({ onAction, viewModel }: WeekCommandCenterProp
   );
 }
 
+function WeekProgress({
+  mode,
+  progress
+}: {
+  mode: WeekMode;
+  progress: WeekProgressViewModel;
+}) {
+  const targetMiles = progress.targetMiles ?? 0;
+  const primaryValue = formatMileageProgress(progress.completedMiles, progress.targetMiles);
+  const showScheduled =
+    mode !== "review" && progress.scheduledMiles > 0;
+  const showProjected =
+    mode !== "review";
+  const deltaLabel = formatMileageGap(progress.projectedMiles, progress.targetMiles);
+  const deltaClass =
+    progress.deltaMiles === null || Math.abs(progress.deltaMiles) < 0.05
+      ? "neutral"
+        : progress.deltaMiles > 0
+        ? "above"
+        : "below";
+  const completedSessionsLabel = `${progress.completedSessions} completed session${progress.completedSessions === 1 ? "" : "s"}`;
+  const showDetails = showScheduled || showProjected || Boolean(deltaLabel);
+
+  return (
+    <section className="week-progress" aria-label="Week progress">
+      <div className="week-progress-heading">
+        <p>
+          <strong>{primaryValue}</strong>
+          {mode !== "planning" ? (
+            <span className="week-progress-session-count">{completedSessionsLabel}</span>
+          ) : null}
+        </p>
+      </div>
+      {progress.progressPercent !== null ? (
+        <div
+          aria-label={`${formatNumber(progress.completedMiles)} of ${formatNumber(targetMiles)} target miles completed`}
+          aria-valuemax={100}
+          aria-valuemin={0}
+          aria-valuenow={Math.round(progress.progressPercent)}
+          className="week-progress-track"
+          role="progressbar"
+        >
+          <span style={{ width: `${progress.progressPercent}%` }} />
+        </div>
+      ) : null}
+      {showDetails ? (
+        <div className="week-progress-details">
+          {showScheduled ? <span>{formatNumber(progress.scheduledMiles)} mi remaining</span> : null}
+          {showProjected ? <span>Projected finish {formatNumber(progress.projectedMiles)} mi</span> : null}
+          {deltaLabel ? <span className={`week-progress-delta week-progress-delta--${deltaClass}`}>{deltaLabel}</span> : null}
+        </div>
+      ) : null}
+    </section>
+  );
+}
+
 function WeekCommandStat({
+  compact,
   showOutcome,
   stat
 }: {
+  compact: boolean;
   showOutcome: boolean;
   stat: CompactWeekStatViewModel;
 }) {
@@ -107,6 +189,10 @@ function WeekCommandStat({
   ]
     .filter(Boolean)
     .join(" ");
+  const showDetail = Boolean(
+    stat.detail &&
+      (!compact || stat.label === "Mileage" || stat.severity === "warning" || stat.severity === "danger")
+  );
 
   return (
     <div className={className} aria-label={outcome ? `${stat.label}: ${stat.value}. ${outcomeLabel}.` : undefined}>
@@ -117,7 +203,7 @@ function WeekCommandStat({
       ) : null}
       <span>{stat.label}</span>
       <strong>{stat.value}</strong>
-      {stat.detail ? <small>{stat.detail}</small> : null}
+      {showDetail ? <small>{stat.detail}</small> : null}
     </div>
   );
 }

@@ -73,6 +73,9 @@ Shared Postgres instance
 
 The backend uses SQLAlchemy with the psycopg driver. `postgres://` and `postgresql://` URLs are normalized to `postgresql+psycopg://`.
 
+The Compose build uses [Python 3.12.16](../backend/Dockerfile) for the API and worker,
+and [Node.js 22.23.5 and Nginx 1.30.7](../frontend/Dockerfile) to build and serve the frontend.
+
 ## Versioning
 
 The backend exposes:
@@ -82,6 +85,9 @@ GET /api/version
 ```
 
 The frontend checks this endpoint on launch. Writes remain blocked while compatibility is unknown or the check has failed, as well as when `forceReload` is true or the installed frontend version is below `frontendMinVersion`. The UI exposes a retry action so a transient version-check failure does not require a page reload.
+
+The frontend version comes from `frontend/package.json`. Set `BACKEND_VERSION` only when the
+API needs to report a custom version. Otherwise it reports the release default.
 
 ## Sync
 
@@ -96,11 +102,15 @@ POST /api/sync/strava/backfill
 POST /api/sync/strava/incremental
 GET  /api/sync/jobs
 GET  /api/activities
+GET  /api/performed-sessions
+PUT  /api/performed-sessions/{id}/reconciliation
 GET  /api/webhooks/strava
 POST /api/webhooks/strava
 ```
 
-Tokens are encrypted before storage. The sync implementation supports manual backfill, worker-driven reconciliation polling, and Strava webhooks. The worker runs once at startup and then every 30 minutes by default, importing the last 14 days of activities to catch delayed uploads and edits. An independent heartbeat plus a database probe backs the Compose worker health check, and transient cycle failures are retried without terminating the worker. In webhook-enabled deployments, use Strava's app-level push subscription for normal activity freshness and stretch the worker poll interval to a slower reconciliation cadence.
+Tokens are encrypted before storage. Every imported activity is attached idempotently to a logical performed session. A single compatible same-day workout can be associated automatically, but quality-purpose fulfillment stays unresolved until its plan match is confirmed. Clear multi-recording sessions are grouped automatically; selecting a plan already linked to another recording merges both sessions. Ambiguous imports remain visibly unmatched until the athlete saves either a planned-workout match or an explicit `Unplanned` confirmation. Outcomes are derived internally from the recording and chosen plan, while the user-facing correction is deliberately limited to one **Strava match** dropdown and save action in the session edit flow. Strava recordings are the sole evidence source for performed work; the frontend and API have no manual activity-entry or manual-completion path.
+
+Weekly totals, goals, analytics, and projections consume performed sessions. Resolved outcomes determine which planned workout is removed from the remaining projection; activity dates alone never complete multiple planned workouts. The sync implementation supports manual backfill, worker-driven reconciliation polling, and Strava webhooks. The worker runs once at startup and then every 30 minutes by default, importing the last 14 days of activities to catch delayed uploads and edits. An independent heartbeat plus a database probe backs the Compose worker health check, and transient cycle failures are retried without terminating the worker. In webhook-enabled deployments, use Strava's app-level push subscription for normal activity freshness and stretch the worker poll interval to a slower reconciliation cadence.
 
 The public webhook callback validates Strava's `hub.challenge` request with `STRAVA_WEBHOOK_VERIFY_TOKEN`. Pushed activity events are stored in `strava_webhook_events`, routed by Strava `owner_id` to `athlete_accounts.strava_athlete_id`, and processed after the API response. The worker retries queued or failed webhook events.
 

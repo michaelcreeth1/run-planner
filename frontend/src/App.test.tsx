@@ -5,7 +5,7 @@ import { describe, expect, it, vi } from "vitest";
 import App from "./App";
 import { addDays, startOfWeek } from "./lib/dates";
 import { server } from "./test/server";
-import type { AnalyticsWeekSummary } from "./types/domain";
+import type { AnalyticsWeekSummary, WorkoutTemplate } from "./types/domain";
 
 const apiUrl = (path: string) => new URL(path, window.location.origin).toString();
 
@@ -140,6 +140,12 @@ function useAuthenticatedAppHandlers(onCreateWorkout = vi.fn()) {
       })
     ),
     http.get(apiUrl("/api/activities"), () => HttpResponse.json([])),
+    http.get(apiUrl("/api/workout-templates"), () => HttpResponse.json([])),
+    http.get(apiUrl("/api/training-pace-estimate"), () => HttpResponse.json({
+      easyPaceSecondsPerMile: 600,
+      source: "default",
+      sampleSize: 0
+    })),
     http.get(apiUrl("/api/analytics/planning"), () => HttpResponse.json({})),
     http.get(apiUrl("/api/default-goals"), () => HttpResponse.json([])),
     http.get(apiUrl("/api/goal-metrics"), () => HttpResponse.json([])),
@@ -244,18 +250,17 @@ describe("App authentication states", () => {
       options.forEach((option) => expect(option).toBeEnabled());
     });
     await user.keyboard("{Escape}");
-    await user.click(screen.getByRole("button", { name: "Add session to Mon" }));
-    const name = screen.getByLabelText("Mon session 1 name");
-    await user.clear(name);
-    await user.type(name, "Easy recovery run");
-    await user.type(screen.getByLabelText("Mon session 1 mileage"), "4");
+    await user.click(screen.getByRole("button", { name: "Add workout to Mon" }));
+    expect(screen.getByLabelText("Mon session 1 mileage")).toHaveFocus();
+    await user.keyboard("4");
+    expect(onCreateWorkout).not.toHaveBeenCalled();
     await user.click(screen.getByRole("button", { name: "Save plan" }));
 
     expect(onCreateWorkout).toHaveBeenCalledWith(
       expect.objectContaining({
         workouts: [
           expect.objectContaining({
-            title: "Easy recovery run",
+            title: "Easy run",
             plannedDistance: 4,
             workoutType: "easy"
           })
@@ -263,6 +268,91 @@ describe("App authentication states", () => {
       })
     );
     expect(screen.queryByRole("heading", { name: "Plan week" })).not.toBeInTheDocument();
+  });
+
+  it("opens the workout library and edits and duplicates a reusable workout", async () => {
+    const user = userEvent.setup();
+    const onUpdate = vi.fn();
+    useAuthenticatedAppHandlers();
+    const template: WorkoutTemplate = {
+      id: "template-1",
+      athleteAccountId: "profile-1",
+      name: "Threshold builder",
+      workoutType: "threshold",
+      tags: ["threshold"],
+      prescription: {
+        blocks: [{
+          kind: "step",
+          id: null,
+          role: "work",
+          extent: "distance",
+          distanceMeters: 5000,
+          durationSeconds: null,
+          displayUnit: "km",
+          primaryTarget: null,
+          supportingTargets: [],
+          notes: ""
+        }]
+      },
+      purpose: "Raise lactate threshold",
+      instructions: "Run controlled.",
+      version: 1,
+      createdAt: "2026-07-01T12:00:00Z",
+      updatedAt: "2026-07-01T12:00:00Z"
+    };
+    let templates = [template];
+    server.use(
+      http.get(apiUrl("/api/workout-templates"), () => HttpResponse.json(templates)),
+      http.patch(apiUrl("/api/workout-templates/:templateId"), async ({ request }) => {
+        const payload = await request.json() as { name: string };
+        onUpdate(payload);
+        templates = [{ ...templates[0], name: payload.name, version: 2 }];
+        return HttpResponse.json(templates[0]);
+      }),
+      http.post(apiUrl("/api/workout-templates"), async ({ request }) => {
+        const payload = await request.json() as Omit<WorkoutTemplate, "id" | "athleteAccountId" | "version" | "createdAt" | "updatedAt">;
+        templates = [...templates, {
+          ...payload,
+          id: "template-2",
+          athleteAccountId: "profile-1",
+          version: 1,
+          createdAt: "2026-07-01T12:00:00Z",
+          updatedAt: "2026-07-01T12:00:00Z"
+        }];
+        return HttpResponse.json(templates[1], { status: 201 });
+      })
+    );
+    render(<App />);
+
+    await screen.findByRole("heading", { name: "Sign in" });
+    await user.type(screen.getByLabelText("Username"), "michael");
+    await user.type(screen.getByLabelText("Password"), "test-password");
+    await user.click(screen.getByRole("button", { name: "Sign in" }));
+
+    const navigation = await screen.findByRole("navigation", { name: "Primary navigation" });
+    await user.click(within(navigation).getByRole("button", { name: "Workouts" }));
+    expect(await screen.findByRole("heading", { name: "Reusable workouts" })).toBeVisible();
+    expect(screen.getByRole("heading", { name: "Threshold builder" })).toBeVisible();
+
+    await user.click(screen.getByRole("button", { name: "View Threshold builder" }));
+    const preview = screen.getByRole("dialog", { name: "Threshold builder saved workout details" });
+    await user.click(within(preview).getByRole("button", { name: "Edit" }));
+    expect(screen.queryByRole("dialog", { name: "Threshold builder saved workout details" })).not.toBeInTheDocument();
+    expect(screen.getAllByRole("dialog")).toHaveLength(1);
+    expect(screen.getByRole("heading", { name: "Edit library workout" })).toBeVisible();
+    expect(screen.queryByText("Use a short, searchable name.")).not.toBeInTheDocument();
+    const title = screen.getByLabelText("Title");
+    await user.clear(title);
+    await user.type(title, "Cruise intervals");
+    await user.click(screen.getByRole("button", { name: "Save to library" }));
+
+    await waitFor(() => expect(onUpdate).toHaveBeenCalledWith(
+      expect.objectContaining({ name: "Cruise intervals", expectedVersion: 1 })
+    ));
+    expect(await screen.findByRole("heading", { name: "Cruise intervals" })).toBeVisible();
+
+    await user.click(screen.getByRole("button", { name: "Duplicate Cruise intervals" }));
+    expect(await screen.findByRole("heading", { name: "Cruise intervals copy" })).toBeVisible();
   });
 
   it("requires confirmation before deleting a workout", async () => {
@@ -420,7 +510,7 @@ describe("App authentication states", () => {
 
     const navigation = await screen.findByRole("navigation", { name: "Primary navigation" });
     await user.click(within(navigation).getByRole("button", { name: "Progress" }));
-    await user.click(await screen.findByRole("button", { name: /Next planned/ }));
+    await user.click(await screen.findByRole("button", { name: /Next week's projected finish/ }));
 
     await waitFor(() => expect(window.location.pathname).toBe(`/week/${nextWeekStart}`));
     expect(document.querySelector(`[data-week-start="${oldestVisibleWeekStart}"]`)).toBeInTheDocument();
@@ -908,7 +998,8 @@ describe("App mutation handling", () => {
     render(<App />);
     await signIn(user);
 
-    await user.click(await screen.findByRole("button", { name: `Edit ${workout.title}` }));
+    await user.click(await screen.findByRole("button", { name: `View ${workout.title}` }));
+    await user.click(within(screen.getByRole("dialog", { name: `${workout.title} workout details` })).getByRole("button", { name: "Edit" }));
     const title = screen.getByLabelText("Title");
     await user.clear(title);
     await user.type(title, "Updated easy five");
@@ -925,6 +1016,188 @@ describe("App mutation handling", () => {
     expect(screen.getByRole("heading", { name: "Edit workout" })).toBeVisible();
     expect(screen.getByLabelText("Title")).toHaveValue("Updated easy five");
     expect(screen.getByRole("button", { name: "Save" })).toBeEnabled();
+  });
+
+  it("edits a Strava association with one dropdown and a match-only request", async () => {
+    const user = userEvent.setup();
+    const workout = currentWorkout();
+    const performedSession = {
+      id: "session-1",
+      athleteAccountId: "profile-1",
+      occurredAt: `${workout.plannedDate}T07:00:00`,
+      sport: "run",
+      recordings: [{ stravaActivityId: "activity-1", contributesToTotals: true }],
+      manualDistanceMeters: null,
+      manualDurationSeconds: null,
+      plannedWorkoutId: workout.id,
+      prescriptionRevisionId: null,
+      association: "associated",
+      matchProvenance: "automatic",
+      outcome: "as_planned",
+      intensityCategory: "easy",
+      evidence: "activity_summary",
+      assessmentNote: "",
+      evidenceChanged: false,
+      version: 3,
+      totalDistanceMeters: 8046.72,
+      totalDurationSeconds: 2700
+    };
+    let matchPayload: unknown = null;
+    let workoutPatchRequests = 0;
+    useAuthenticatedAppHandlers();
+    server.use(
+      http.get(apiUrl("/api/weeks/:weekStartDate"), ({ params }) => {
+        const start = String(params.weekStartDate);
+        return HttpResponse.json({
+          ...emptyWeek(start),
+          workouts: start === workout.plannedDate ? [workout] : [],
+          performedSessions: start === workout.plannedDate ? [performedSession] : [],
+          actualActivities: start === workout.plannedDate ? [{
+            id: "activity-1",
+            stravaActivityId: "strava-1",
+            name: "Morning Run",
+            sportType: "Run",
+            startDateLocal: performedSession.occurredAt,
+            activityDate: workout.plannedDate,
+            distance: 8046.72,
+            distanceMiles: 5,
+            movingTime: 2700,
+            averageHeartrate: null
+          }] : []
+        });
+      }),
+      http.patch(apiUrl(`/api/planned-workouts/${workout.id}`), () => {
+        workoutPatchRequests += 1;
+        return HttpResponse.json(workout);
+      }),
+      http.put(apiUrl(`/api/performed-sessions/${performedSession.id}/reconciliation`), async ({ request }) => {
+        matchPayload = await request.json();
+        return HttpResponse.json(performedSession);
+      })
+    );
+    render(<App />);
+    await signIn(user);
+
+    await user.click(await screen.findByRole("button", { name: `View ${workout.title}` }));
+    await user.click(within(screen.getByRole("dialog", { name: `${workout.title} workout details` })).getByRole("button", { name: "Edit" }));
+    expect(screen.getByRole("heading", { name: "Edit Strava match" })).toBeVisible();
+    expect(screen.getByLabelText("Strava match")).toHaveValue(workout.id);
+    expect(screen.queryByText("Outcome")).not.toBeInTheDocument();
+    expect(screen.queryByText("Actual intensity")).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Save match" }));
+
+    await waitFor(() => expect(matchPayload).toEqual({
+      plannedWorkoutId: workout.id,
+      expectedVersion: 3
+    }));
+    expect(workoutPatchRequests).toBe(0);
+  });
+
+  it("lets an unmatched Strava activity be explicitly confirmed as unplanned", async () => {
+    const user = userEvent.setup();
+    const workout = currentWorkout();
+    const performedSession = {
+      id: "unmatched-session",
+      athleteAccountId: "profile-1",
+      occurredAt: `${workout.plannedDate}T07:00:00`,
+      sport: "run",
+      recordings: [{ stravaActivityId: "unmatched-activity", contributesToTotals: true }],
+      manualDistanceMeters: null,
+      manualDurationSeconds: null,
+      plannedWorkoutId: null,
+      prescriptionRevisionId: null,
+      association: "unmatched",
+      matchProvenance: null,
+      outcome: "unresolved",
+      intensityCategory: "easy",
+      evidence: "activity_summary",
+      assessmentNote: "",
+      evidenceChanged: false,
+      version: 2,
+      totalDistanceMeters: 8046.72,
+      totalDurationSeconds: 2700
+    };
+    let matchPayload: unknown = null;
+    useAuthenticatedAppHandlers();
+    server.use(
+      http.get(apiUrl("/api/weeks/:weekStartDate"), ({ params }) => {
+        const start = String(params.weekStartDate);
+        return HttpResponse.json({
+          ...emptyWeek(start),
+          workouts: start === workout.plannedDate ? [workout] : [],
+          performedSessions: start === workout.plannedDate ? [performedSession] : [],
+          actualActivities: start === workout.plannedDate ? [{
+            id: "unmatched-activity",
+            stravaActivityId: "strava-unmatched",
+            name: "Monday Run",
+            sportType: "Run",
+            startDateLocal: performedSession.occurredAt,
+            activityDate: workout.plannedDate,
+            distance: 8046.72,
+            distanceMiles: 5,
+            movingTime: 2700,
+            averageHeartrate: null
+          }] : []
+        });
+      }),
+      http.put(apiUrl(`/api/performed-sessions/${performedSession.id}/reconciliation`), async ({ request }) => {
+        matchPayload = await request.json();
+        return HttpResponse.json({
+          ...performedSession,
+          plannedWorkoutId: null,
+          association: "unmatched",
+          matchProvenance: "user_confirmed",
+          outcome: "unplanned",
+          version: 3
+        });
+      })
+    );
+    render(<App />);
+    await signIn(user);
+
+    await user.click(await screen.findByRole("button", { name: "Actions for Monday Run" }));
+    await user.click(screen.getByRole("button", { name: "Edit match" }));
+    expect(screen.getByRole("heading", { name: "Edit Strava match" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "Save match" })).toBeVisible();
+    expect(screen.getByLabelText("Strava match")).toHaveValue("");
+    expect(matchPayload).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Save match" }));
+
+    await waitFor(() => expect(matchPayload).toEqual({
+      plannedWorkoutId: null,
+      expectedVersion: 2
+    }));
+    await waitFor(() => {
+      expect(screen.queryByRole("heading", { name: "Edit Strava match" })).not.toBeInTheDocument();
+    });
+  });
+
+  it("saves an existing scheduled workout to the workout library", async () => {
+    const user = userEvent.setup();
+    const onSaveToLibrary = vi.fn();
+    const workout = useWeekWithWorkout();
+    server.use(
+      http.post(apiUrl("/api/workout-templates"), async ({ request }) => {
+        onSaveToLibrary(await request.json());
+        return HttpResponse.json({ id: "template-from-workout" }, { status: 201 });
+      })
+    );
+    render(<App />);
+    await signIn(user);
+
+    await user.click(await screen.findByRole("button", { name: `View ${workout.title}` }));
+    await user.click(within(screen.getByRole("dialog", { name: `${workout.title} workout details` })).getByRole("button", { name: "Edit" }));
+    expect(screen.getByRole("button", { name: "Save to workout library" })).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Save to workout library" }));
+
+    await waitFor(() => expect(onSaveToLibrary).toHaveBeenCalledWith(expect.objectContaining({
+      name: "Easy five",
+      workoutType: "easy",
+      purpose: "Aerobic support"
+    })));
+    expect(onSaveToLibrary.mock.calls[0][0]).not.toHaveProperty("expectedVersion");
+    expect(screen.getByRole("heading", { name: "Edit workout" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "Saved to workout library" })).toBeDisabled();
   });
 
   it("guards duplicate workout actions and reports a failed duplicate", async () => {
