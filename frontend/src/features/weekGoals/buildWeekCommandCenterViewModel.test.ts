@@ -1,8 +1,40 @@
 import { describe, expect, it } from "vitest";
 import type { TrainingWeek, Workout } from "../../types/domain";
 import { buildWeekCommandCenterViewModel } from "./buildWeekCommandCenterViewModel";
+import { completedSessionCount } from "../../lib/weekMetrics";
 
 describe("buildWeekCommandCenterViewModel", () => {
+  it("uses cross-week associations only to resolve planned work, not to count actuals", () => {
+    const workout = makeWorkout({ id: "moved", plannedDate: "2026-07-13", workoutType: "threshold", intensityCategory: "workout" });
+    const week = makeWeek({
+      weekState: "current", plannedMileage: 5, workouts: [workout], performedSessions: [{
+        id: "session", athleteAccountId: "athlete-1", occurredAt: "2026-07-12T07:00:00",
+        sport: "run", recordings: [{ stravaActivityId: "recording", contributesToTotals: true }],
+        plannedWorkoutId: "moved", prescriptionRevisionId: null, association: "associated",
+        matchProvenance: "user_confirmed", outcome: "moved", intensityCategory: "workout",
+        evidence: "user_confirmation", assessmentNote: "", evidenceChanged: false, version: 1,
+        totalDistanceMeters: 8046.72, totalDurationSeconds: 2700,
+        manualDistanceMeters: null, manualDurationSeconds: null
+      }]
+    });
+    const current = buildWeekCommandCenterViewModel({ week, today: "2026-07-13" });
+    expect(current.progress).toMatchObject({ completedMiles: 0, completedSessions: 0, projectedMiles: 0 });
+    const reviewed = buildWeekCommandCenterViewModel({ week, today: "2026-07-20" });
+    expect(reviewed.compactStats?.find((stat) => stat.label === "Quality")?.value).toBe("0 hard days");
+    expect(reviewed.compactStats?.find((stat) => stat.label === "Long run")?.value).not.toBe("5 mi");
+    expect(reviewed.progress.completedSessions).toBe(0);
+    const occurrenceWeek = { ...week, weekStartDate: "2026-07-06", weekEndDate: "2026-07-12" };
+    expect(completedSessionCount(occurrenceWeek)).toBe(1);
+    expect(completedSessionCount({
+      ...occurrenceWeek,
+      performedSessions: occurrenceWeek.performedSessions?.map((session) => ({ ...session, outcome: "skipped" })),
+      actualActivities: [{
+        id: "recording", stravaActivityId: "123", name: "Threshold run", sportType: "Run",
+        activityDate: "2026-07-12", startDateLocal: "2026-07-12T07:00:00", distance: 8046.72,
+        distanceMiles: 5, movingTime: 2700, averageHeartrate: null
+      }]
+    })).toBe(0);
+  });
   it("does not invent placeholder narrative for structured future weeks without load", () => {
     const viewModel = buildWeekCommandCenterViewModel({
       today: "2026-07-05",
@@ -52,7 +84,7 @@ describe("buildWeekCommandCenterViewModel", () => {
     expect(viewModel.purposeTag).toBe("Purpose not set");
     expect(viewModel.purposeTag).not.toBe("Recovery");
     expect(viewModel.actionButtons).toEqual([
-      { id: "adjust_rest", label: "Adjust rest of week", variant: "primary", icon: "calendar" }
+      { id: "adjust_rest", label: "Adjust week", variant: "primary", icon: "calendar" }
     ]);
   });
 
@@ -101,7 +133,7 @@ describe("buildWeekCommandCenterViewModel", () => {
     expect(viewModel.compactStats?.some((stat) => stat.outcome === "missed")).toBe(false);
   });
 
-  it("counts manually completed workout mileage and shows reviewed state", () => {
+  it("does not treat a workout status as completed Strava mileage", () => {
     const workout = makeWorkout({
       workoutType: "long_run",
       title: "Long run",
@@ -126,12 +158,32 @@ describe("buildWeekCommandCenterViewModel", () => {
       })
     });
 
-    expect(current.compactStats?.find((stat) => stat.label === "Mileage")?.detail).toBe("5 mi completed");
-    expect(current.compactStats?.find((stat) => stat.label === "Long run")?.detail).toContain("Completed:");
+    expect(current.compactStats?.find((stat) => stat.label === "Mileage")).toMatchObject({
+      value: "0 / 5 mi",
+      detail: "done / projected"
+    });
+    expect(current.compactStats?.find((stat) => stat.label === "Long run")?.detail).not.toContain("Completed:");
     expect(reviewed.modeLabel).toBe("Reviewed");
+    expect(reviewed.actionButtons).toEqual([
+      { id: "review_week", label: "Review week", variant: "primary", icon: "check" }
+    ]);
   });
 
-  it("counts imported and manually completed sessions without double-counting a matched run", () => {
+  it("keeps review available after an empty week has been closed", () => {
+    const reviewed = buildWeekCommandCenterViewModel({
+      today: "2026-07-20",
+      week: makeWeek({
+        weekState: "past",
+        reviewedAt: "2026-07-20T12:00:00Z"
+      })
+    });
+
+    expect(reviewed.actionButtons).toEqual([
+      { id: "review_week", label: "Review week", variant: "primary", icon: "check" }
+    ]);
+  });
+
+  it("counts imported sessions and ignores status-only completions", () => {
     const viewModel = buildWeekCommandCenterViewModel({
       today: "2026-07-15",
       week: makeWeek({
@@ -168,7 +220,38 @@ describe("buildWeekCommandCenterViewModel", () => {
       })
     });
 
-    expect(viewModel.primarySummary).toContain("2 completed");
+    expect(viewModel.primarySummary).toContain("1 completed");
+  });
+
+  it("separates completed, scheduled, projected, and target mileage for the week header", () => {
+    const viewModel = buildWeekCommandCenterViewModel({
+      today: "2026-07-15",
+      week: makeWeek({
+        actualMileage: 44.5,
+        plannedMileage: 57.5,
+        targetMileage: 55,
+        targetMileageSource: "plan",
+        weekState: "current",
+        workouts: [
+          makeWorkout({
+            id: "long-run",
+            plannedDate: "2026-07-19",
+            plannedDistance: 13,
+            title: "Long run",
+            workoutType: "long_run"
+          })
+        ]
+      })
+    });
+
+    expect(viewModel.progress).toMatchObject({
+      completedMiles: 44.5,
+      scheduledMiles: 13,
+      projectedMiles: 57.5,
+      targetMiles: 55,
+      deltaMiles: 2.5
+    });
+    expect(viewModel.progress.progressPercent).toBeCloseTo(80.91, 1);
   });
 
   it("offers planning for target-only upcoming weeks and editing once sessions exist", () => {

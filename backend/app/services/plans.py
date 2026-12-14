@@ -390,6 +390,15 @@ def patch_plan(
 ) -> dict[str, Any]:
     plan = get_plan_model(db, plan_id, athlete_account_id)
     updates = payload.model_dump(exclude_unset=True)
+    if "status" in updates:
+        validate_no_overlap(
+            db,
+            athlete_account_id,
+            plan.start_date,
+            plan.end_date,
+            existing_plan_id=plan.id,
+            incoming_status=updates["status"],
+        )
     for field, value in updates.items():
         setattr(plan, field, value)
     db.commit()
@@ -862,7 +871,23 @@ def scaffold_weeks(
             week_warnings.append("Manual long-run override will be preserved.")
 
         if apply_changes:
-            planning.sync_plan_sourced_goals(existing, recurring_goals or [])
+            phase_goal_keys = {
+                (goal.get("metric_key") or goal["category"], goal["evaluation_mode"])
+                for goal in recurring_goals or []
+                if goal.get("mesocycle_phase") is not None
+                and goal.get("mesocycle_phase") == scheduled.mesocycle_phase
+            }
+            effective_goals = [
+                goal
+                for goal in recurring_goals or []
+                if goal.get("mesocycle_phase") in {None, scheduled.mesocycle_phase}
+                and (
+                    goal.get("mesocycle_phase") is not None
+                    or (goal.get("metric_key") or goal["category"], goal["evaluation_mode"])
+                    not in phase_goal_keys
+                )
+            ]
+            planning.sync_plan_sourced_goals(existing, effective_goals)
 
         if action != "create":
             action = (
@@ -1354,8 +1379,8 @@ def serialize_plan_summary(plan: TrainingPlan) -> dict[str, Any]:
         "end_date": plan.end_date,
         "status": status,
         "notes": plan.notes,
-        "is_current": plan.start_date <= today <= plan.end_date,
-        "is_upcoming": today < plan.start_date,
+        "is_current": status != "archived" and plan.start_date <= today <= plan.end_date,
+        "is_upcoming": status != "archived" and today < plan.start_date,
         "created_at": plan.created_at.isoformat() if plan.created_at else "",
         "updated_at": plan.updated_at.isoformat() if plan.updated_at else "",
     }

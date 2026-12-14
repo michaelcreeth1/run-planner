@@ -7,6 +7,7 @@ import { addDays } from "../../lib/dates";
 import { ProfileProvider } from "../../lib/profile";
 import { server } from "../../test/server";
 import type { PlanWeekSummary, TrainingPlan } from "../../types/domain";
+import type { GoalEditRequest } from "../goals/GoalListEditor";
 import { PlansView } from "./PlansView";
 
 const apiUrl = (path: string) => new URL(path, window.location.origin).toString();
@@ -205,7 +206,11 @@ function generatedWeekRow(label: string) {
   return within(generatedWeekPreview()).getByText(label).closest("li");
 }
 
-function renderPlansView(requestedPlanId: string | null = null) {
+function renderPlansView(
+  requestedPlanId: string | null = null,
+  editRequest: GoalEditRequest | null = null,
+  writesBlocked = false
+) {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } }
   });
@@ -213,11 +218,12 @@ function renderPlansView(requestedPlanId: string | null = null) {
     <QueryClientProvider client={queryClient}>
       <ProfileProvider profileId="profile-1">
         <PlansView
+          editRequest={editRequest}
           onPlanApplied={vi.fn()}
           onSelectPlan={vi.fn()}
           onSelectWeek={vi.fn()}
           requestedPlanId={requestedPlanId}
-          writesBlocked={false}
+          writesBlocked={writesBlocked}
         />
       </ProfileProvider>
     </QueryClientProvider>
@@ -225,6 +231,82 @@ function renderPlansView(requestedPlanId: string | null = null) {
 }
 
 describe("PlansView", () => {
+  it("archives a past plan without opening the editor and keeps its history viewable", async () => {
+    const user = userEvent.setup();
+    let plan = { ...makePlan(), status: "completed" as TrainingPlan["status"], isCurrent: false };
+    const archive = vi.fn();
+    server.use(
+      http.get(apiUrl("/api/plans"), () => HttpResponse.json([plan])),
+      http.get(apiUrl("/api/plans/plan-1"), () => HttpResponse.json(plan)),
+      http.get(apiUrl("/api/goal-races"), () => HttpResponse.json([])),
+      http.patch(apiUrl("/api/plans/plan-1"), async ({ request }) => {
+        archive(await request.json());
+        plan = { ...plan, status: "archived" };
+        return HttpResponse.json(plan);
+      })
+    );
+    renderPlansView("plan-1");
+
+    await user.click(await screen.findByRole("button", { name: "Archive plan" }));
+
+    expect(await screen.findByText("Autumn Half plan was archived. You can now create an overlapping plan.")).toBeVisible();
+    expect(archive).toHaveBeenCalledExactlyOnceWith({ status: "archived" });
+    expect(screen.getByRole("heading", { name: plan.name })).toBeVisible();
+    expect(screen.getByText(/Archived plans remain available to view/)).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Edit plan" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Archive plan" })).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Create training plan" }));
+    expect(screen.getByRole("button", { name: "Create plan" })).toBeVisible();
+  });
+
+  it("keeps the plan available to retry when archiving fails", async () => {
+    const user = userEvent.setup();
+    const plan = makePlan();
+    server.use(
+      http.get(apiUrl("/api/plans"), () => HttpResponse.json([plan])),
+      http.get(apiUrl("/api/plans/plan-1"), () => HttpResponse.json(plan)),
+      http.get(apiUrl("/api/goal-races"), () => HttpResponse.json([])),
+      http.patch(apiUrl("/api/plans/plan-1"), () =>
+        HttpResponse.json({ detail: "Archiving failed. Try again." }, { status: 500 })
+      )
+    );
+    renderPlansView("plan-1");
+
+    await user.click(await screen.findByRole("button", { name: "Archive plan" }));
+
+    expect(await screen.findByText("Archiving failed. Try again.")).toBeVisible();
+    expect(screen.getByRole("button", { name: "Archive plan" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Edit plan" })).toBeEnabled();
+    expect(screen.queryByText(/was archived/)).not.toBeInTheDocument();
+  });
+
+  it("disables archiving when writes are blocked", async () => {
+    const plan = makePlan();
+    server.use(
+      http.get(apiUrl("/api/plans"), () => HttpResponse.json([plan])),
+      http.get(apiUrl("/api/plans/plan-1"), () => HttpResponse.json(plan)),
+      http.get(apiUrl("/api/goal-races"), () => HttpResponse.json([]))
+    );
+    renderPlansView("plan-1", null, true);
+
+    expect(await screen.findByRole("button", { name: "Archive plan" })).toBeDisabled();
+  });
+
+  it("prefers a replacement plan while keeping archived plans in the switcher", async () => {
+    const archived = { ...makePlan(), status: "archived" as const };
+    const replacement = { ...makePlan(), id: "plan-2", name: "Replacement plan" };
+    server.use(
+      http.get(apiUrl("/api/plans"), () => HttpResponse.json([archived, replacement])),
+      http.get(apiUrl("/api/plans/plan-2"), () => HttpResponse.json(replacement)),
+      http.get(apiUrl("/api/goal-races"), () => HttpResponse.json([]))
+    );
+    renderPlansView();
+
+    expect(await screen.findByRole("heading", { name: "Replacement plan" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "Autumn Half plan (Archived)" })).toBeVisible();
+  });
+
   it("shows which timeline phase is selected for editing", async () => {
     const user = userEvent.setup();
     server.use(
@@ -743,9 +825,10 @@ describe("PlansView", () => {
 
     await user.click(screen.getByRole("button", { name: "Add recurring goal" }));
     await user.selectOptions(screen.getByLabelText("Metric"), "rest_day_count");
+    await user.selectOptions(screen.getByLabelText("Goal scope"), "base");
     await user.type(screen.getByLabelText("Value"), "1");
     expect(screen.getByText("Keep at least 1 day of rest")).toBeVisible();
-    await user.click(screen.getByRole("button", { name: "Done" }));
+    await user.click(screen.getByRole("button", { name: "Done editing" }));
 
     const actions = screen.getByRole("group", { name: "Plan editor actions" });
     await user.click(within(actions).getByRole("button", { name: "Save changes" }));
@@ -766,8 +849,55 @@ describe("PlansView", () => {
       unit: "days",
       evaluationMode: "at_least",
       minAcceptable: 1,
-      maxAcceptable: null
+      maxAcceptable: null,
+      mesocyclePhase: "base"
     });
+  });
+
+  it("opens the requested phase rule and lists every affected week before save", async () => {
+    const plan = makeTwoPhasePlan();
+    plan.recurringGoals = [
+      {
+        id: "build-rest-rule",
+        trainingPlanId: plan.id,
+        athleteAccountId: "profile-1",
+        mesocyclePhase: "build",
+        metricKey: "rest_day_count",
+        category: "recovery",
+        goalType: "achievement",
+        label: "Keep at least 1 day of rest",
+        description: "",
+        targetValue: 1,
+        minAcceptable: 1,
+        maxAcceptable: null,
+        unit: "days",
+        evaluationMode: "at_least",
+        priority: "secondary",
+        notes: "",
+        createdAt: "2026-07-01T00:00:00Z",
+        updatedAt: "2026-07-01T00:00:00Z"
+      }
+    ];
+    server.use(
+      http.get(apiUrl("/api/plans"), () => HttpResponse.json([plan])),
+      http.get(apiUrl("/api/plans/plan-1"), () => HttpResponse.json(plan)),
+      http.get(apiUrl("/api/goal-races"), () => HttpResponse.json([]))
+    );
+
+    renderPlansView("plan-1", {
+      requestId: 1,
+      goalId: "build-rest-rule",
+      metricKey: "rest_day_count"
+    });
+
+    expect(await screen.findByText("Edit training plan")).toBeVisible();
+    const metric = await screen.findByLabelText("Metric");
+    expect(metric).toHaveValue("rest_day_count");
+    expect(screen.getByLabelText("Goal scope")).toHaveValue("build");
+    expect(
+      screen.getByText("Affects 4 weeks: Jul 20, Jul 27, Aug 3, Aug 10.")
+    ).toBeVisible();
+    await waitFor(() => expect(metric).toHaveFocus());
   });
 
   it("derives a read-only plan end from the selected race and restores date-range editing", async () => {

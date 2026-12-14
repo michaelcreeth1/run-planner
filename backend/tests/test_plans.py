@@ -833,6 +833,72 @@ def test_overlapping_active_plans_are_rejected() -> None:
         assert overlap.status_code == 409
 
 
+@pytest.mark.parametrize("today", [date(2099, 3, 16), date(2100, 1, 1)])
+def test_archiving_preserves_read_only_weeks(monkeypatch, today: date) -> None:
+    with TestClient(app) as client:
+        login(client)
+        created = client.post("/api/plans", json=make_plan_payload())
+        assert created.status_code == 201
+        original = created.json()
+        monkeypatch.setattr(
+            planning, "today_for_timezone", lambda _timezone_name, now=None: today
+        )
+        weeks_before = [
+            client.get(f"/api/weeks/{week['weekStartDate']}").json()
+            for week in original["weekSummaries"]
+        ]
+
+        archived = client.patch(f"/api/plans/{original['id']}", json={"status": "archived"})
+
+        assert archived.status_code == 200
+        saved = archived.json()
+        assert saved["status"] == "archived"
+        assert saved["isCurrent"] is False
+        assert saved["isUpcoming"] is False
+        for field in ("startDate", "endDate", "mesocycles", "recurringGoals", "weekSummaries"):
+            assert saved[field] == original[field]
+        weeks_after = [
+            client.get(f"/api/weeks/{week['weekStartDate']}").json()
+            for week in original["weekSummaries"]
+        ]
+        for week in [*weeks_before, *weeks_after]:
+            for evaluation in week["goalEvaluations"]:
+                evaluation.pop("evaluatedAt")
+        assert weeks_after == weeks_before
+        listed = client.get("/api/plans").json()
+        assert listed[0]["status"] == "archived"
+
+
+def test_archiving_allows_replacement_but_reactivation_checks_overlap(monkeypatch) -> None:
+    with TestClient(app) as client:
+        login(client)
+        created = client.post("/api/plans", json=make_plan_payload())
+        assert created.status_code == 201
+        original = created.json()
+        monkeypatch.setattr(
+            planning, "today_for_timezone", lambda _timezone_name, now=None: date(2099, 3, 16)
+        )
+        replacement_payload = make_plan_payload(
+            name="Replacement plan", start_date="2099-03-16", end_date="2099-04-12"
+        )
+        assert client.post("/api/plans", json=replacement_payload).status_code == 409
+
+        archived = client.patch(f"/api/plans/{original['id']}", json={"status": "archived"})
+        assert archived.status_code == 200
+        assert client.post("/api/plans/preview", json=replacement_payload).status_code == 200
+        replacement = client.post("/api/plans", json=replacement_payload)
+        assert replacement.status_code == 201
+
+        for next_status in ("active", "completed"):
+            rejected = client.patch(
+                f"/api/plans/{original['id']}", json={"status": next_status, "name": "Changed"}
+            )
+            assert rejected.status_code == 409
+            saved = client.get(f"/api/plans/{original['id']}").json()
+            assert saved["status"] == "archived"
+            assert saved["name"] == original["name"]
+
+
 def test_deleting_goal_race_does_not_delete_plan() -> None:
     with TestClient(app) as client:
         login(client)
@@ -966,6 +1032,42 @@ def test_plan_goals_shadow_default_goals_by_category() -> None:
         assert any(goal["source"] == "default" for goal in guardrails)
 
 
+def test_phase_scoped_recurring_goal_only_materializes_in_matching_phase() -> None:
+    with TestClient(app) as client:
+        login(client)
+        payload = make_plan_payload(start_date="2100-02-01", end_date="2100-02-28")
+        payload["recurringGoals"].append(
+            {
+                "mesocyclePhase": "base",
+                "metricKey": "rest_day_count",
+                "category": "recovery",
+                "goalType": "achievement",
+                "label": "Base phase keeps two rest days",
+                "targetValue": 2,
+                "minAcceptable": 2,
+                "unit": "days",
+                "evaluationMode": "at_least",
+                "priority": "secondary",
+            }
+        )
+
+        created = client.post("/api/plans", json=payload)
+
+        assert created.status_code == 201
+        plan = created.json()
+        scoped = next(
+            goal
+            for goal in plan["recurringGoals"]
+            if goal["label"] == "Base phase keeps two rest days"
+        )
+        assert scoped["mesocyclePhase"] == "base"
+
+        base_week = client.get(f"/api/weeks/{plan['weekSummaries'][0]['weekStartDate']}").json()
+        race_week = client.get(f"/api/weeks/{plan['weekSummaries'][-1]['weekStartDate']}").json()
+        assert any(goal["label"] == scoped["label"] for goal in base_week["goals"])
+        assert not any(goal["label"] == scoped["label"] for goal in race_week["goals"])
+
+
 def test_recurring_goals_respect_manual_edits_and_clear_on_delete() -> None:
     with TestClient(app) as client:
         login(client)
@@ -1010,3 +1112,43 @@ def test_recurring_goals_respect_manual_edits_and_clear_on_delete() -> None:
         assert not any(goal["source"] == "plan" for goal in second_week["goals"])
         first_week = client.get(f"/api/weeks/{first_week_start}").json()
         assert any(goal["label"] == "Two strength sessions" for goal in first_week["goals"])
+
+
+def test_phase_goal_overrides_matching_plan_goal_but_preserves_other_conditions() -> None:
+    with TestClient(app) as client:
+        login(client)
+        payload = make_plan_payload(start_date="2100-02-01", end_date="2100-02-28")
+        common = {
+            "metricKey": "rest_day_count",
+            "category": "recovery",
+            "unit": "days",
+            "goalType": "guardrail",
+            "evaluationMode": "at_least",
+            "priority": "secondary",
+        }
+        payload["recurringGoals"] = [
+            dict(common, label="Whole plan two rest days", targetValue=2, minAcceptable=2),
+            dict(
+                common,
+                label="Base one rest day",
+                targetValue=1,
+                minAcceptable=1,
+                mesocyclePhase="base",
+            ),
+            dict(
+                common,
+                label="Maximum three rest days",
+                evaluationMode="at_most",
+                targetValue=3,
+                maxAcceptable=3,
+            ),
+        ]
+        response = client.post("/api/plans", json=payload)
+        assert response.status_code == 201, response.json()
+        plan = response.json()
+        base = client.get(f"/api/weeks/{plan['weekSummaries'][0]['weekStartDate']}").json()
+        race = client.get(f"/api/weeks/{plan['weekSummaries'][-1]['weekStartDate']}").json()
+        base_labels = {goal["label"] for goal in base["goals"] if goal["source"] == "plan"}
+        race_labels = {goal["label"] for goal in race["goals"] if goal["source"] == "plan"}
+        assert base_labels == {"Base one rest day", "Maximum three rest days"}
+        assert race_labels == {"Whole plan two rest days", "Maximum three rest days"}

@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type {
   ActualActivity,
   Mesocycle,
+  PerformedSession,
   PlanWeekSummary,
   RecurringGoal,
   TrainingPlan,
@@ -21,6 +22,19 @@ const FULL_WEEK_DATES = [
   "2026-07-11",
   "2026-07-12"
 ];
+
+it("does not count an outside-week matched run toward completed checks", () => {
+  const workout = makeWorkout({ id: "moved", workoutType: "threshold", intensityCategory: "workout" });
+  const week = makeWeek({ workouts: [workout], actualActivities: [makeActivity({
+    activityDate: "2026-07-07", startDateLocal: "2026-07-07T07:00:00"
+  })], performedSessions: [makePerformedSession({
+    occurredAt: "2026-07-05T07:00:00", plannedWorkoutId: "moved", outcome: "moved", intensityCategory: "workout"
+  })] });
+  const rules = buildPlanRules({ defaultGoals: [], plan: null });
+  const results = evaluateRulesForWeek(rules, { week }, "2026-07-13");
+  expect(results.find((result) => result.ruleId === "hard-days")?.metrics).toContain("0 hard days");
+  expect(results.find((result) => result.ruleId === "rest-days")?.metrics).toContain("6 rest days taken");
+});
 
 function makeWorkout(overrides: Partial<Workout>): Workout {
   return {
@@ -236,6 +250,41 @@ describe("buildPlanRules", () => {
     } as unknown as TrainingPlan;
     const rules = buildPlanRules({ defaultGoals: [], plan });
     expect(rules.some((rule) => rule.kind === "down_week_rhythm")).toBe(true);
+  });
+
+  it("uses a phase-scoped rule only in that phase and reports its origin", () => {
+    const plan = {
+      name: "Autumn Half",
+      mesocycles: [makeMesocycle({ phase: "build" })],
+      recurringGoals: [
+        makeRecurringGoal({
+          trainingPlanId: "plan-1",
+          mesocyclePhase: "build",
+          metricKey: "rest_day_count",
+          category: "recovery",
+          label: "Build phase keeps two rest days",
+          evaluationMode: "at_least",
+          targetValue: 2,
+          minAcceptable: 2,
+          unit: "days"
+        })
+      ],
+      weekSummaries: []
+    } as unknown as TrainingPlan;
+    const rules = buildPlanRules({ defaultGoals: [], plan });
+    const workouts = FULL_WEEK_DATES.slice(0, 6).map((plannedDate) => makeWorkout({ plannedDate }));
+    const input = {
+      week: plannedWeek(workouts),
+      summary: makeSummary({ mesocyclePhase: "build" }),
+      mesocycle: makeMesocycle({ phase: "build" })
+    };
+
+    const evaluations = evaluateRulesForWeek(rules, input, TODAY);
+    const phaseEvaluation = evaluations.find((evaluation) => evaluation.origin === "phase" && evaluation.metricKey === "rest_day_count");
+    const baselineEvaluation = evaluations.find((evaluation) => evaluation.ruleId === "rest-days");
+
+    expect(phaseEvaluation).toMatchObject({ status: "fail", originLabel: "Build phase" });
+    expect(baselineEvaluation?.status).toBe("not_applicable");
   });
 });
 
@@ -467,6 +516,18 @@ function pastWeekWithActuals(activities: ActualActivity[], overrides: Partial<Tr
 }
 
 describe("historical weeks evaluated from actuals", () => {
+  it("does not treat a legacy manual-only session as performed work", () => {
+    const week = pastWeekWithActuals([], {
+      workouts: [makeWorkout({ plannedDate: "2026-06-02" })],
+      performedSessions: [makePerformedSession({ recordings: [] })]
+    });
+
+    const evaluation = evaluateRule(restRule, { week }, TODAY);
+
+    expect(evaluation.reason).toContain("planned");
+    expect(evaluation.reason).not.toContain("taken");
+  });
+
   it("counts rest days from activity dates", () => {
     const week = pastWeekWithActuals(
       ["2026-06-01", "2026-06-02", "2026-06-04", "2026-06-05", "2026-06-07"].map((date) =>
@@ -530,6 +591,31 @@ describe("historical weeks evaluated from actuals", () => {
     expect(evaluation.reason).toContain("planned");
   });
 });
+
+function makePerformedSession(overrides: Partial<PerformedSession> = {}): PerformedSession {
+  return {
+    id: "session-1",
+    athleteAccountId: "athlete-1",
+    occurredAt: "2026-06-02T07:00:00",
+    sport: "run",
+    recordings: [{ stravaActivityId: "activity-1", contributesToTotals: true }],
+    manualDistanceMeters: null,
+    manualDurationSeconds: null,
+    plannedWorkoutId: null,
+    prescriptionRevisionId: null,
+    association: "unmatched",
+    matchProvenance: null,
+    outcome: "unresolved",
+    intensityCategory: "easy",
+    evidence: "activity_summary",
+    assessmentNote: "",
+    evidenceChanged: false,
+    version: 1,
+    totalDistanceMeters: 8046.72,
+    totalDurationSeconds: 2700,
+    ...overrides
+  };
+}
 
 describe("summarizeRuleMatrix", () => {
   it("counts each week once with fail taking precedence", () => {
