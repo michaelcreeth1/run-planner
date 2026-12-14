@@ -81,10 +81,13 @@ export function rebuildPlanWeekDraftForStartingPoint(
     startingPoint === "blank" || !sourceWeek
       ? []
       : draftWorkoutsFromWeek(sourceWeek, draft.weekStartDate);
-  const sourceWorkouts =
+  const sourceWorkouts: PlanWeekWorkoutDraft[] =
     startingPoint === "existing"
       ? sourceWorkoutsWithIdentity
-      : sourceWorkoutsWithIdentity.map(({ id: _id, version: _version, ...workout }) => workout);
+      : sourceWorkoutsWithIdentity.map(({ id: _id, version: _version, ...workout }) => ({
+          ...workout,
+          status: "planned"
+        }));
   const loadSuggestion =
     planTargetMileage !== null
       ? planTargetLoad(planTargetMileage, loadBaselineMileageOrNull(loadSourceWeek))

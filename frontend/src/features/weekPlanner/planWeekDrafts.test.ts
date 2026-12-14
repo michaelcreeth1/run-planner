@@ -36,7 +36,9 @@ describe("plan week draft helpers", () => {
           id: "midweek",
           plannedDate: "2026-06-24",
           title: "Midweek aerobic",
-          plannedDistance: 5
+          plannedDistance: 5,
+          status: "completed_as_planned",
+          version: 3
         })
       ]
     });
@@ -58,11 +60,15 @@ describe("plan week draft helpers", () => {
     expect(copiedDraft.workouts[0]).toMatchObject({
       plannedDate: "2026-07-01",
       title: "Midweek aerobic",
-      plannedDistance: "5"
+      plannedDistance: "5",
+      status: "planned"
     });
     expect(copiedDraft.workouts[0].id).toBeUndefined();
     expect(copiedDraft.workouts[0].version).toBeUndefined();
-    expect(planWeekDraftToPayload(copiedDraft).workouts[0]).not.toHaveProperty("id");
+    const savedWorkout = planWeekDraftToPayload(copiedDraft).workouts[0];
+    expect(savedWorkout).not.toHaveProperty("id");
+    expect(savedWorkout.status).toBe("planned");
+    expect(priorWeek.workouts[0].status).toBe("completed_as_planned");
   });
 
   it("treats legacy notes as custom purpose instead of guessing a structured purpose", () => {
