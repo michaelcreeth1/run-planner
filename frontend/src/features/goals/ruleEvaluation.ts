@@ -227,8 +227,8 @@ export function evaluateRule(rule: PlanRule, input: RuleWeekInput, today: string
       ...base,
       status: "not_applicable",
       reason: rule.phaseScope
-        ? `This check applies only during the ${phaseName(rule.phaseScope)} phase.`
-        : "A phase-specific check applies this week."
+        ? `Only in the ${phaseName(rule.phaseScope)} phase.`
+        : "A phase goal applies this week."
     };
   }
 
@@ -251,8 +251,8 @@ export function evaluateRule(rule: PlanRule, input: RuleWeekInput, today: string
       status: "pending",
       reason:
         week.weekEndDate < today
-          ? "Nothing was planned or logged for this week."
-          : "Week not planned yet — plan it to check this goal."
+          ? "Nothing planned or logged."
+          : "Not planned yet."
     };
   }
 
@@ -442,7 +442,7 @@ function evaluateDownWeekRhythm(input: RuleWeekInput): PartialEvaluation {
   if (isDownWeek) {
     return {
       status: "pass",
-      reason: "Down week — reduced load as scheduled.",
+      reason: "Down week.",
       metrics: rhythmMetrics(summary, cadence)
     };
   }
@@ -463,7 +463,7 @@ function evaluateDownWeekRhythm(input: RuleWeekInput): PartialEvaluation {
   }
   return {
     status: "not_applicable",
-    reason: `Regular week — a down week lands every ${ordinal(cadence)} week of ${phaseLabel}.`,
+    reason: "Regular week.",
     metrics: rhythmMetrics(summary, cadence)
   };
 }

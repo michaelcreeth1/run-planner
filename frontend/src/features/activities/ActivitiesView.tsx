@@ -34,11 +34,6 @@ export function ActivitiesView({
           <Link size={22} aria-hidden="true" />
           <div>
             <strong>{isStravaConnected ? "No activities imported yet" : "No activities yet"}</strong>
-            <span>
-              {isStravaConnected
-                ? "Strava is connected. Import your history from Settings, or wait for your next run to sync."
-                : "Connect Strava to import your runs and see them here."}
-            </span>
           </div>
           <button className="primary-button" type="button" onClick={onOpenStravaSettings}>
             {isStravaConnected ? "Import history" : "Connect Strava"}

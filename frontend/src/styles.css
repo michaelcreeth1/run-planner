@@ -5237,10 +5237,6 @@ button.goal-impact-cell:focus-visible {
   font-size: 0.72rem;
 }
 
-.goal-impact-popover-hint {
-  color: var(--text-muted);
-}
-
 .goal-impact-status-pill {
   border-radius: 999px;
   flex: 0 0 auto;

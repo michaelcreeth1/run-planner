@@ -192,7 +192,7 @@ export function PlansView({
   function cancelPlanEditor() {
     if (
       hasUnsavedPlanChanges &&
-      !window.confirm("Discard your unsaved plan changes? This cannot be undone.")
+      !window.confirm("Discard unsaved changes?")
     ) {
       return;
     }
@@ -231,7 +231,7 @@ export function PlansView({
       return;
     }
     if (planEditor.recurringGoals.some((goal) => goalDraftError(goal, goalMetricsByKey) !== null)) {
-      setError("Finish every recurring goal before saving the plan.");
+      setError("Finish every goal to save changes.");
       setSuccess(null);
       return;
     }
@@ -263,7 +263,7 @@ export function PlansView({
   async function deletePlan(planId: string) {
     if (
       writesBlocked ||
-      !window.confirm("Delete this training plan? Weeks, workouts, and goals will be preserved.")
+      !window.confirm("Delete this plan? Its weeks and workouts stay.")
     ) {
       return;
     }
@@ -292,7 +292,7 @@ export function PlansView({
         body: JSON.stringify({ status: "archived" })
       });
       queryClient.setQueryData(queryKeys.plan(profileId, archived.id), archived);
-      setSuccess(`${archived.name} was archived. You can now create an overlapping plan.`);
+      setSuccess(`${archived.name} archived.`);
       await queryClient.invalidateQueries({ queryKey: queryKeys.profile(profileId) });
       onPlanApplied();
     } catch (archiveError) {
@@ -315,7 +315,6 @@ export function PlansView({
 
       <header className="plans-toolbar">
         <div>
-          <p className="eyebrow">Training planning</p>
           <h1>Plan overview</h1>
         </div>
         {hasActiveEditor ? null : (
@@ -553,7 +552,6 @@ export function PlansView({
       {plans.length === 0 && !hasActiveEditor ? (
         <Placeholder
           title="No training plan yet"
-          detail="A plan sets weekly mileage targets and training phases, and shows them on each week."
           icon={<CalendarDays size={22} />}
         />
       ) : null}
@@ -598,13 +596,8 @@ export function PlansView({
               ) : null}
             </div>
           </div>
-          {selectedPlan.status === "archived" ? (
-            <p>Archived plans remain available to view and do not block new plans. Weeks, workouts, and goals are preserved.</p>
-          ) : (
-            <>
-              <p>Archive this plan to keep its history and allow a new plan with overlapping dates.</p>
-              <PlanCurrentFocus plan={selectedPlan} today={today} onSelectWeek={onSelectWeek} />
-            </>
+          {selectedPlan.status === "archived" ? null : (
+            <PlanCurrentFocus plan={selectedPlan} today={today} onSelectWeek={onSelectWeek} />
           )}
           <details className="plan-full-timeline">
             <summary>
@@ -774,7 +767,7 @@ function affectedWeekStarts(
 
 function formatAffectedWeeks(weekStarts: string[]) {
   if (weekStarts.length === 0) {
-    return "Affects no weeks in the current plan dates.";
+    return "No weeks in the plan dates.";
   }
   return `Affects ${weekStarts.length} ${weekStarts.length === 1 ? "week" : "weeks"}: ${weekStarts
     .map(formatShortDate)
@@ -1224,7 +1217,7 @@ function MesocycleInspector({
         ) : isPreviewLoading ? (
           <p className="mesocycle-week-preview-message" role="status">Generating weekly targets…</p>
         ) : previewError ? null : (
-          <p className="mesocycle-week-preview-message">No generated weeks are available for this phase.</p>
+          <p className="mesocycle-week-preview-message">No weeks in this phase.</p>
         )}
       </section>
     </article>

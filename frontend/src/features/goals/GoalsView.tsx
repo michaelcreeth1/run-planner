@@ -160,7 +160,7 @@ export function GoalsView({
     if (
       writesBlocked ||
       !window.confirm(
-        `Delete ${race.name}? Any linked training plan will remain and become a date-range plan.`
+        `Delete ${race.name}? Its plan stays.`
       )
     ) {
       return;
@@ -187,7 +187,6 @@ export function GoalsView({
     <section className="settings-view goals-view">
       <header className="goals-page-intro">
         <div>
-          <p className="eyebrow">Training planning</p>
           <h1>Goals &amp; races</h1>
         </div>
       </header>

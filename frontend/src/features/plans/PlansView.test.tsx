@@ -249,10 +249,10 @@ describe("PlansView", () => {
 
     await user.click(await screen.findByRole("button", { name: "Archive plan" }));
 
-    expect(await screen.findByText("Autumn Half plan was archived. You can now create an overlapping plan.")).toBeVisible();
+    expect(await screen.findByText("Autumn Half plan archived.")).toBeVisible();
     expect(archive).toHaveBeenCalledExactlyOnceWith({ status: "archived" });
     expect(screen.getByRole("heading", { name: plan.name })).toBeVisible();
-    expect(screen.getByText(/Archived plans remain available to view/)).toBeVisible();
+    expect(screen.getByText("archived", { selector: ".eyebrow" })).toBeVisible();
     expect(screen.queryByRole("button", { name: "Edit plan" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Archive plan" })).not.toBeInTheDocument();
 
@@ -278,7 +278,7 @@ describe("PlansView", () => {
     expect(await screen.findByText("Archiving failed. Try again.")).toBeVisible();
     expect(screen.getByRole("button", { name: "Archive plan" })).toBeEnabled();
     expect(screen.getByRole("button", { name: "Edit plan" })).toBeEnabled();
-    expect(screen.queryByText(/was archived/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/ archived\./)).not.toBeInTheDocument();
   });
 
   it("disables archiving when writes are blocked", async () => {
@@ -739,7 +739,7 @@ describe("PlansView", () => {
 
     const confirm = vi.spyOn(window, "confirm").mockReturnValueOnce(false).mockReturnValueOnce(true);
     await user.click(screen.getByRole("button", { name: "Cancel" }));
-    expect(confirm).toHaveBeenLastCalledWith("Discard your unsaved plan changes? This cannot be undone.");
+    expect(confirm).toHaveBeenLastCalledWith("Discard unsaved changes?");
     expect(nameInput).toHaveValue("Revised half plan");
 
     await user.click(screen.getByRole("button", { name: "Cancel" }));

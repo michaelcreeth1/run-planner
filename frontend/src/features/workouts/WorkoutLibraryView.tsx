@@ -110,9 +110,7 @@ export function WorkoutLibraryView({ writesBlocked, onSchedule }: { writesBlocke
     <section className="workout-library-view">
       <header className="workout-library-header">
         <div>
-          <p className="eyebrow">Workout library</p>
-          <h2>Reusable workouts</h2>
-          <p>Define a workout once, then schedule an independent copy while planning any week.</p>
+          <h2>Workout library</h2>
         </div>
         <button className="primary-button" disabled={writesBlocked} type="button" onClick={openNew}>
           <Plus size={17} /> New workout
@@ -124,7 +122,7 @@ export function WorkoutLibraryView({ writesBlocked, onSchedule }: { writesBlocke
       {templatesQuery.data?.length || search ? (
         <label className="workout-library-search">
           <Search size={17} aria-hidden="true" />
-          <input aria-label="Search workout library" placeholder="Search by name, type, purpose, or tag" value={search} onChange={(event) => setSearch(event.target.value)} />
+          <input aria-label="Search workout library" placeholder="Search workouts" value={search} onChange={(event) => setSearch(event.target.value)} />
         </label>
       ) : null}
 
@@ -133,8 +131,7 @@ export function WorkoutLibraryView({ writesBlocked, onSchedule }: { writesBlocke
         <Placeholder
           compact
           icon={<Library size={22} />}
-          title={search ? "No workouts match that search." : "Your workout library is empty."}
-          detail={search ? "Try another name, type, purpose, or tag." : "Add your first reusable workout to schedule it from any week."}
+          title={search ? "No matching workouts" : "No saved workouts yet"}
           action={search ? (
             <button className="ghost-button ghost-button--compact" type="button" onClick={() => setSearch("")}>Clear search</button>
           ) : null}

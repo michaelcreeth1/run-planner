@@ -11,7 +11,6 @@ import { buildPlanRules, evaluateRulesForWeek, inferGoalMetric, ruleStatusLabels
 import { useRuleContext } from "./useRuleContext";
 
 const legendStatuses: RuleStatus[] = ["pass", "warning", "fail", "pending", "override"];
-const attentionStatuses = new Set<RuleStatus>(["warning", "fail", "pending"]);
 // Pending weeks match every rule, so the row filter only tracks real violations.
 const filterStatuses = new Set<RuleStatus>(["warning", "fail"]);
 
@@ -506,7 +505,6 @@ function CellPopover({ tooltip }: { tooltip: CellTooltip }) {
       {evaluation.originLabel ? <small>{evaluation.originLabel}</small> : null}
       <p>{evaluation.reason}</p>
       {evaluation.metrics ? <small>{evaluation.metrics}</small> : null}
-      {attentionStatuses.has(evaluation.status) ? <small className="goal-impact-popover-hint">Select to open the week.</small> : null}
     </div>
   );
 }

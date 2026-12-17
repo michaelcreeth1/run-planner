@@ -554,7 +554,7 @@ export function evaluateGoalDraft(draft: PlanWeekDraft, goal: PlanWeekGoalDraft)
   return {
     id: goal.draftId,
     label: draftGoalTitle(goal),
-    detail: goal.description || "Manual goal will be evaluated after saving.",
+    detail: goal.description || "Checked after saving.",
     status: "aligned"
   };
 }

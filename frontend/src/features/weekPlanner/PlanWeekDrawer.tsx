@@ -206,7 +206,7 @@ export function PlanWeekDrawer({
     }
     if (
       startingPointSnapshot(draft) !== startingPointBaselineRef.current &&
-      !window.confirm("Copy this week? Your unsaved schedule and target edits will be discarded.")
+      !window.confirm("Replace your unsaved changes with this week?")
     ) {
       return;
     }

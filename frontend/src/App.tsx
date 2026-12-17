@@ -884,8 +884,8 @@ function AppShell() {
       currentWeek &&
       parkedWeekChanged(parkedPlanWeek, currentWeek) &&
       !window.confirm(
-        `${formatCompactWeekRange(draft.weekStartDate, draft.weekEndDate)} changed after you set your edits aside. ` +
-          "Saving them would replace those newer changes.\n\nOK reopens your set-aside edits. Cancel discards them and opens the week as it is now."
+        `${formatCompactWeekRange(draft.weekStartDate, draft.weekEndDate)} changed after you set your edits aside.\n\n` +
+          "OK: keep your edits, replacing the newer changes.\nCancel: discard your edits."
       )
     ) {
       setResumedPlanWeekDraft(null);
@@ -1825,8 +1825,7 @@ function AppShell() {
                   parkedPlanWeek &&
                   parkedPlanWeek.draft.weekStartDate !== planWeekDraft.weekStartDate &&
                   !window.confirm(
-                    `You already set aside unsaved changes to ${formatCompactWeekRange(parkedPlanWeek.draft.weekStartDate, parkedPlanWeek.draft.weekEndDate)}. ` +
-                      "Setting this week's changes aside will discard those. Continue?"
+                    `Discard your unsaved changes to ${formatCompactWeekRange(parkedPlanWeek.draft.weekStartDate, parkedPlanWeek.draft.weekEndDate)}?`
                   )
                 ) {
                   return;

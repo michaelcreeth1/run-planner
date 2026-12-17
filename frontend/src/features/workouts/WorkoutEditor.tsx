@@ -364,14 +364,12 @@ export function WorkoutEditor({
               onChange={(event) => setMetric("plannedPace", event.target.value)}
             />
           </label>
-          <p className="field-help">You can plan by pace instead: enter any two of miles, time, and pace.</p>
         </>
       ) : null}
       <section className={`workout-structure${structureOpen ? " workout-structure--open" : ""}`} aria-label="Workout structure">
         <div className="workout-structure__heading">
           <div>
             <h3>Workout structure</h3>
-            <p>Add warm-ups, work intervals, recoveries, and repeat sets.</p>
           </div>
           {editor.prescription ? (
             <button className="workout-structure__toggle" type="button" aria-expanded={structureOpen} onClick={() => setStructureOpen((open) => !open)}>
@@ -460,13 +458,12 @@ export function WorkoutEditor({
       </label>
       {combiningWith && selectedWorkout ? (
         <div className="settings-note settings-note--warning strava-match-combine" role="note">
-          <strong>This combines two recordings into one session.</strong>
+          <strong>Combines two recordings</strong>
           <span>
             {selectedWorkout.title} already has a {describeRecordingDistance(combiningWith)} recording from{" "}
             {formatSessionDay(combiningWith.occurredAt)}. Saving joins them into{" "}
             one {combinedDistanceLabel(stravaMatch.session, combiningWith)}session on{" "}
             {formatSessionDay(earlierOccurrence(stravaMatch.session, combiningWith))}, and the other day will show no run.
-            Only combine files that are parts of the same workout.
           </span>
         </div>
       ) : null}
@@ -594,7 +591,6 @@ export function WorkoutEditor({
               <p>
                 Uses {formatPaceSeconds(trainingPaceEstimate?.easyPaceSecondsPerMile ?? 600)}/mi for easy running
                 {paceSampleDescription ? ` based on ${paceSampleDescription}` : ""}.
-                {derivedTotals.hasOpenEndedExtent ? " Open-ended segments use a role-based duration." : ""}
               </p>
             </section>
           ) : (
@@ -635,9 +631,9 @@ export function WorkoutEditor({
               </div>
               {mode === "scheduled" ? (
                 <p className="workout-metrics-summary">
-                  {editor.plannedPace ? <>Calculated pace <strong>{editor.plannedPace}/mi</strong></> : "Distance or duration is enough; add both to calculate pace."}
+                  {editor.plannedPace ? <>Calculated pace <strong>{editor.plannedPace}/mi</strong></> : null}
                 </p>
-              ) : <p className="field-help">Distance or duration is enough; add both to calculate pace.</p>}
+              ) : null}
             </>
           )}
           {mode === "scheduled" ? (
@@ -645,7 +641,7 @@ export function WorkoutEditor({
               <button className="workout-details__toggle" type="button" aria-expanded={detailsOpen} onClick={() => setDetailsOpen((open) => !open)}>
                 <span>
                   <strong>More options</strong>
-                  <small>{hasStructuredPrescription ? "Intervals, purpose, instructions, and notes" : "Pace targets, intervals, purpose, instructions, and notes"}</small>
+                  <small>{hasStructuredPrescription ? "Purpose, instructions, notes" : "Pace, intervals, purpose, notes"}</small>
                 </span>
                 {detailsOpen ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
               </button>

@@ -31,9 +31,7 @@ export function AnalyticsView({
         <div className="analytics-empty-state">
           <BarChart3 size={24} />
           <div>
-            <p className="eyebrow">Planning analytics</p>
-            <h2>Mileage history needs a backend response.</h2>
-            <span>Connect Strava or start the API to draw the weekly mileage chart.</span>
+            <h2>No mileage history yet</h2>
           </div>
         </div>
       </section>

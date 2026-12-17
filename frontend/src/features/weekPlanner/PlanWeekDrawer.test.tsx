@@ -282,7 +282,7 @@ describe("PlanWeekDrawer", () => {
     await user.click(screen.getByRole("menuitem", { name: /^Copy Jul 6-12: 7 mi scheduled/ }));
 
     expect(confirm).toHaveBeenCalledWith(
-      "Copy this week? Your unsaved schedule and target edits will be discarded."
+      "Replace your unsaved changes with this week?"
     );
     expect(screen.getByLabelText("Tue session 1 name")).toBeInTheDocument();
     confirm.mockRestore();

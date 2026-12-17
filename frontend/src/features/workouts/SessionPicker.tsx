@@ -46,9 +46,7 @@ export function SessionPicker({ date, disabled = false, id, onQuickSession, onSe
     [template.name, template.workoutType, template.purpose, ...template.tags].join(" ").toLowerCase().includes(query)
   );
   const dateLabel = `${formatWeekday(date)}, ${formatShortDate(date)}`;
-  const emptyMessage = onQuickSession
-    ? "No saved workouts yet. Create one in Workouts, or start with a quick session."
-    : "No saved workouts yet.";
+  const emptyMessage = "No saved workouts yet.";
 
   return (
     <section className="session-picker" id={id} aria-label={`${onQuickSession ? "Add session for" : "Saved workouts for"} ${dateLabel}`}>
@@ -57,7 +55,7 @@ export function SessionPicker({ date, disabled = false, id, onQuickSession, onSe
           <header className="session-picker-heading"><strong>{dateLabel}</strong></header>
           <button className="session-picker-quick" disabled={disabled} type="button" onClick={() => onQuickSession()}>
             <Plus size={18} aria-hidden="true" />
-            <span><strong>Quick session</strong><small>Start with an easy run from scratch.</small></span>
+            <span><strong>Easy run</strong></span>
           </button>
           <div className="session-picker-types" aria-label="Other session types">
             {sessionTypes.filter((option) => option.sport !== "run" && option.sport !== "rest").map((option) => (

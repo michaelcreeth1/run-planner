@@ -719,7 +719,7 @@ function WorkoutDetailDialog({
             </section>
           ) : null}
           {!workout.purpose && !workout.instructions.trim() && !showsStructure && !session && !readOnly ? (
-            <p className="workout-detail-empty">No instructions or structure yet. Use Edit to add them.</p>
+            <p className="workout-detail-empty">No details yet.</p>
           ) : null}
           {session ? (
             <section>
@@ -839,7 +839,7 @@ function WeekSchedule({
         <div className="schedule-move-prompt" role="status">
           <div>
             <strong>Moving {movingWorkout.title}</strong>
-            <span>Choose its new day below.</span>
+            <span>Pick a day.</span>
           </div>
           <button className="ghost-button ghost-button--compact" type="button" onClick={onCancelMove}>
             Cancel

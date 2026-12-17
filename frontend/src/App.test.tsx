@@ -331,7 +331,7 @@ describe("App authentication states", () => {
 
     const navigation = await screen.findByRole("navigation", { name: "Primary navigation" });
     await user.click(within(navigation).getByRole("button", { name: "Workouts" }));
-    expect(await screen.findByRole("heading", { name: "Reusable workouts" })).toBeVisible();
+    expect(await screen.findByRole("heading", { name: "Workout library" })).toBeVisible();
     expect(screen.getByRole("heading", { name: "Threshold builder" })).toBeVisible();
 
     await user.click(screen.getByRole("button", { name: "View Threshold builder" }));

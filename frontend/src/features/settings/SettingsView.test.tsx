@@ -23,7 +23,6 @@ describe("SettingsView", () => {
 
     expect(screen.getByRole("button", { name: "Connect Strava" })).toHaveClass("primary");
     expect(screen.getByRole("button", { name: "Import last 180 days" })).toBeDisabled();
-    expect(screen.getByText(/connect strava to import your activity history/i)).toBeVisible();
     expect(screen.queryByLabelText("Username")).not.toBeInTheDocument();
     expect(screen.queryByLabelText("Profile name")).not.toBeInTheDocument();
     expect(screen.queryByText("Stub")).not.toBeInTheDocument();

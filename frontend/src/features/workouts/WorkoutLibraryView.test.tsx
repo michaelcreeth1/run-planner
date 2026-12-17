@@ -53,7 +53,7 @@ describe("WorkoutLibraryView", () => {
   it("skips the search box while the library is empty", () => {
     templatesState.data = [];
     renderLibrary();
-    expect(screen.getByText("Your workout library is empty.")).toBeVisible();
+    expect(screen.getByText("No saved workouts yet")).toBeVisible();
     expect(screen.queryByRole("textbox", { name: "Search workout library" })).not.toBeInTheDocument();
   });
 
@@ -63,7 +63,7 @@ describe("WorkoutLibraryView", () => {
     renderLibrary();
 
     await user.type(screen.getByRole("textbox", { name: "Search workout library" }), "hill");
-    expect(screen.getByText("No workouts match that search.")).toBeVisible();
+    expect(screen.getByText("No matching workouts")).toBeVisible();
 
     await user.click(screen.getByRole("button", { name: "Clear search" }));
     expect(screen.getByRole("textbox", { name: "Search workout library" })).toHaveValue("");

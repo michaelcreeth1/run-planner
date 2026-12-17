@@ -19,7 +19,7 @@ export function Placeholder({
       <div className="placeholder-content">
         <span className="placeholder-icon">{icon}</span>
         <h2>{title}</h2>
-        <p>{detail ?? "This area is coming soon."}</p>
+        {detail ? <p>{detail}</p> : null}
         {action ? <div className="placeholder-action">{action}</div> : null}
       </div>
     </section>

@@ -171,7 +171,7 @@ export function SettingsView({
       await fetchJson<{ status: string }>("/api/auth/strava/disconnect", {
         method: "POST"
       });
-      setSettingsMessage("Strava disconnected. Connect again to refresh stored tokens.");
+      setSettingsMessage("Strava disconnected.");
       onRefreshStatus();
       onRefreshActivities();
     } catch (error) {
@@ -207,7 +207,6 @@ export function SettingsView({
         <header className="settings-card-header">
           <div>
             <h2>Strava</h2>
-            <p>Connection and activity sync</p>
           </div>
           <span className={`settings-pill settings-pill--${stravaPill.tone}`}>{stravaPill.label}</span>
         </header>
@@ -271,9 +270,6 @@ export function SettingsView({
             </button>
           ) : null}
         </div>
-        {!isStravaConnected && !isStravaUnconfigured ? (
-          <p className="field-help">Connect Strava to import your activity history. New activities then sync automatically.</p>
-        ) : null}
         {lastSyncJob ? (
           <div className="settings-note">
             Last sync {lastSyncJob.status}: {lastSyncJob.activitiesFetched} fetched,{" "}
@@ -286,7 +282,6 @@ export function SettingsView({
         <header className="settings-card-header">
           <div>
             <h2>About</h2>
-            <p>Component versions</p>
           </div>
         </header>
         <div className="settings-kv">
@@ -309,7 +304,6 @@ export function SettingsView({
         <header className="settings-card-header">
           <div>
             <h2>Profiles</h2>
-            <p>Manage athlete names and timezones</p>
           </div>
           <button
             type="button"
@@ -420,7 +414,6 @@ export function SettingsView({
           <header className="settings-card-header">
             <div>
               <h2>Create user</h2>
-              <p>Add a new account with its own login</p>
             </div>
             <button type="button" disabled={writesBlocked} onClick={() => setIsCreatingUser((current) => !current)}>
               {isCreatingUser ? <X size={16} /> : <Plus size={16} />}
