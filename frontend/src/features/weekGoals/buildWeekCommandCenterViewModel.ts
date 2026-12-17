@@ -67,6 +67,8 @@ export type WeekProgressViewModel = {
   deltaMiles: number | null;
   progressPercent: number | null;
   completedSessions: number;
+  /** Planned sessions other than rest, so a week of strength or mobility still reads as planned. */
+  scheduledSessions: number;
 };
 
 export type WeekCommandCenterViewModel = {
@@ -186,7 +188,7 @@ function buildWeekProgress(
         ? remainingPlannedMileage(week, today)
         : 0;
   const projectedMiles = mode === "planning" ? scheduledMiles : completedMiles + scheduledMiles;
-  const targetMiles = week.targetMileage ?? mileageTarget(goalCards) ?? null;
+  const targetMiles = explicitMileageTarget(week);
   const deltaMiles = targetMiles === null ? null : projectedMiles - targetMiles;
 
   return {
@@ -199,7 +201,8 @@ function buildWeekProgress(
       targetMiles && targetMiles > 0
         ? Math.min(100, Math.max(0, (completedMiles / targetMiles) * 100))
         : null,
-    completedSessions: completedSessionCount(week)
+    completedSessions: completedSessionCount(week),
+    scheduledSessions: week.workouts.filter((workout) => workout.sport !== "rest").length
   };
 }
 
@@ -494,15 +497,17 @@ function buildCompactStats(
 }
 
 function reviewOutcomeForGoal(goal: GoalCardViewModel | undefined): CompactWeekStatViewModel["outcome"] {
-  if (!goal) {
+  // Nothing was asked of the week (no goal, waived, or not reviewable yet), so show no verdict.
+  if (!goal || ["no_goal", "waived", "planned"].includes(goal.status)) {
     return undefined;
   }
   return ["achieved", "on_track"].includes(goal.status) ? "hit" : "missed";
 }
 
+// Empty when no purpose exists: the planner has no purpose picker, so "not set" would only nag.
 function buildPurposeTag(week: TrainingWeek, isUnplanned: boolean) {
   if (isUnplanned) {
-    return "Purpose not set";
+    return "";
   }
   if (typeof week.purpose === "string" && week.purpose.length > 0) {
     return purposeLabel(week);
@@ -510,7 +515,7 @@ function buildPurposeTag(week: TrainingWeek, isUnplanned: boolean) {
   if (week.notes.trim()) {
     return "Custom";
   }
-  return "Purpose not set";
+  return "";
 }
 
 function buildNarrative(
@@ -521,7 +526,7 @@ function buildNarrative(
   isUnplanned: boolean
 ) {
   if (isUnplanned) {
-    return "Start from the prior week, choose a purpose, review proposed goals, then save the plan.";
+    return "Use Plan week to lay out the whole week, starting from scratch or from a recent week.";
   }
 
   if (week.notes.trim()) {
@@ -592,33 +597,48 @@ function buildPurpose(week: TrainingWeek, goalCards: GoalCardViewModel[]) {
 
 function buildPrimarySummary(
   week: TrainingWeek,
-  goalCards: GoalCardViewModel[],
+  _goalCards: GoalCardViewModel[],
   mode: WeekMode,
   today: string
 ) {
+  const target = explicitMileageTarget(week);
+  const targetLabel = target === null ? "no mileage target" : `${formatNumber(target)} mi target`;
   if (mode === "planning") {
-    const target = week.targetMileage ?? mileageTarget(goalCards) ?? week.plannedMileage;
-    return `${formatNumber(week.plannedMileage)} scheduled · ${formatNumber(target)} mi target`;
+    return `${formatNumber(week.plannedMileage)} mi scheduled · ${targetLabel}`;
   }
 
   if (mode === "execution") {
     const completed = completedMileage(week);
     const remaining = remainingPlannedMileage(week, today);
     const projected = completed + remaining;
-    const target = week.targetMileage ?? mileageTarget(goalCards) ?? week.plannedMileage;
     const pending = (week.performedSessions ?? []).some(
       (session) => session.recordings.length > 0 && session.outcome === "unresolved"
     );
     const sessions = completedSessionCount(week);
-    return `${formatNumber(completed)} mi completed + ${formatNumber(remaining)} mi remaining = ${formatNumber(projected)} mi projected · ${formatNumber(target)} mi target · ${sessions} completed session${sessions === 1 ? "" : "s"}${pending ? " · pending one workout match" : ""}`;
+    return `${formatNumber(completed)} mi completed + ${formatNumber(remaining)} mi remaining = ${formatNumber(projected)} mi projected · ${targetLabel} · ${sessions} completed session${sessions === 1 ? "" : "s"}${pending ? " · pending one workout match" : ""}`;
   }
 
-  const target = week.targetMileage ?? mileageTarget(goalCards) ?? week.plannedMileage;
-  return `${formatNumber(completedMileage(week))} mi completed · ${formatNumber(target)} mi target`;
+  return target === null
+    ? `${formatNumber(completedMileage(week))} mi completed of ${formatNumber(week.plannedMileage)} mi scheduled`
+    : `${formatNumber(completedMileage(week))} mi completed · ${targetLabel}`;
 }
 
-function mileageTarget(goalCards: GoalCardViewModel[]) {
-  return goalCards.find((card) => card.id === "mileage")?.targetValue;
+/**
+ * A mileage target the runner (or their plan) chose. Goals derived from the schedule only restate
+ * the schedule, so treating them as a target would always read "On target".
+ */
+export function explicitMileageTarget(week: Pick<TrainingWeek, "goals" | "targetMileage">): number | null {
+  if (week.targetMileage !== null) {
+    return week.targetMileage;
+  }
+  const goal = week.goals.find(
+    (candidate) =>
+      candidate.isEnabled &&
+      candidate.goalType === "achievement" &&
+      candidate.category === "mileage" &&
+      candidate.source !== "workouts"
+  );
+  return goal ? goal.targetValue ?? goal.minAcceptable ?? goal.maxAcceptable ?? null : null;
 }
 
 function buildSecondarySummary(week: TrainingWeek, mode: WeekMode, today: string) {

@@ -29,7 +29,8 @@ export function WeekCommandCenter({ onAction, viewModel }: WeekCommandCenterProp
   const summaryId = useId();
   const showNarrative = viewModel.mode === "planning" && viewModel.narrative.trim().length > 0;
   const showGoalOutcomes = viewModel.mode === "review";
-  const visibleCompactStats = viewModel.progress.targetMiles === null
+  // The progress header already states mileage; the tile only adds value as a review outcome.
+  const visibleCompactStats = viewModel.progress.targetMiles === null && viewModel.mode === "review"
     ? viewModel.compactStats
     : viewModel.compactStats?.filter((stat) => stat.label !== "Mileage");
 
@@ -39,7 +40,7 @@ export function WeekCommandCenter({ onAction, viewModel }: WeekCommandCenterProp
         <header className="week-command-header">
           <div className="week-command-title">
             <div className="week-command-meta">
-              <p className="eyebrow">{viewModel.purposeTag}</p>
+              {viewModel.purposeTag ? <p className="eyebrow">{viewModel.purposeTag}</p> : null}
               <span className="week-command-mode">{viewModel.modeLabel}</span>
             </div>
             <h1>{viewModel.title}</h1>
@@ -51,7 +52,7 @@ export function WeekCommandCenter({ onAction, viewModel }: WeekCommandCenterProp
           </div>
         </header>
         <div className="week-empty-planning-state">
-          <strong>{viewModel.mode === "review" ? "Nothing to review." : "Start with a training purpose."}</strong>
+          <strong>{viewModel.mode === "review" ? "Nothing to review." : "Nothing planned yet."}</strong>
           <p>
             {viewModel.mode === "review"
               ? "No sessions were planned and no activities were logged. Close this week in one step."
@@ -67,7 +68,7 @@ export function WeekCommandCenter({ onAction, viewModel }: WeekCommandCenterProp
       <header className="week-command-header">
         <div className="week-command-title">
           <div className="week-command-meta">
-            <p className="eyebrow">{viewModel.purposeTag}</p>
+            {viewModel.purposeTag ? <p className="eyebrow">{viewModel.purposeTag}</p> : null}
             <span className="week-command-mode">{viewModel.modeLabel}</span>
           </div>
           <h1>{viewModel.title}</h1>
@@ -122,11 +123,18 @@ function WeekProgress({
   progress: WeekProgressViewModel;
 }) {
   const targetMiles = progress.targetMiles ?? 0;
-  const primaryValue = formatMileageProgress(progress.completedMiles, progress.targetMiles);
+  // An upcoming week without a chosen target is described by what is scheduled, not by 0 completed.
+  const leadsWithSchedule = mode === "planning" && progress.targetMiles === null && progress.completedMiles === 0;
+  // With no runs scheduled, count the sessions instead of headlining "0 mi".
+  const primaryValue = leadsWithSchedule
+    ? progress.scheduledMiles > 0 || progress.scheduledSessions === 0
+      ? `${formatNumber(progress.scheduledMiles)} mi scheduled`
+      : `${progress.scheduledSessions} session${progress.scheduledSessions === 1 ? "" : "s"} scheduled`
+    : formatMileageProgress(progress.completedMiles, progress.targetMiles);
   const showScheduled =
-    mode !== "review" && progress.scheduledMiles > 0;
+    mode !== "review" && progress.scheduledMiles > 0 && !leadsWithSchedule;
   const showProjected =
-    mode !== "review";
+    mode !== "review" && !leadsWithSchedule;
   const deltaLabel = formatMileageGap(progress.projectedMiles, progress.targetMiles);
   const deltaClass =
     progress.deltaMiles === null || Math.abs(progress.deltaMiles) < 0.05

@@ -1792,7 +1792,7 @@ h1 {
   white-space: nowrap;
 }
 
-.week-command-mode::before {
+.eyebrow + .week-command-mode::before {
   background: currentColor;
   border-radius: 999px;
   content: "";

@@ -1,4 +1,7 @@
-import { describe, expect, it } from "vitest";
+import { render, screen } from "@testing-library/react";
+import { createElement } from "react";
+import { describe, expect, it, vi } from "vitest";
+import { WeekCommandCenter } from "../../components/week/WeekCommandCenter";
 import type { TrainingWeek, Workout } from "../../types/domain";
 import { buildWeekCommandCenterViewModel } from "./buildWeekCommandCenterViewModel";
 import { completedSessionCount } from "../../lib/weekMetrics";
@@ -81,7 +84,7 @@ describe("buildWeekCommandCenterViewModel", () => {
     });
 
     expect(viewModel.modeLabel).toBe("This week");
-    expect(viewModel.purposeTag).toBe("Purpose not set");
+    expect(viewModel.purposeTag).toBe("");
     expect(viewModel.purposeTag).not.toBe("Recovery");
     expect(viewModel.actionButtons).toEqual([
       { id: "adjust_rest", label: "Adjust week", variant: "primary", icon: "calendar" }
@@ -131,6 +134,51 @@ describe("buildWeekCommandCenterViewModel", () => {
     ]);
     expect(viewModel.compactStats?.find((stat) => stat.label === "Recovery")?.value).toBe("Not planned");
     expect(viewModel.compactStats?.some((stat) => stat.outcome === "missed")).toBe(false);
+  });
+
+  it("gives no verdict on a reviewed long run when the week had no long-run goal", () => {
+    const viewModel = buildWeekCommandCenterViewModel({
+      today: "2026-07-25",
+      week: makeWeek({
+        weekState: "past",
+        actualMileage: 5,
+        actualActivities: [{
+          id: "activity-1",
+          stravaActivityId: "strava-1",
+          name: "Lunchtime run",
+          sportType: "Run",
+          startDateLocal: "2026-07-15T12:00:00",
+          activityDate: "2026-07-15",
+          distance: 8046.72,
+          distanceMiles: 5,
+          movingTime: 2700,
+          averageHeartrate: null
+        }]
+      })
+    });
+
+    const longRun = viewModel.compactStats?.find((stat) => stat.label === "Long run");
+    expect(longRun?.value).toBe("5 mi");
+    expect(longRun?.outcome).toBeUndefined();
+  });
+
+  it("headlines an upcoming week of non-run sessions by session count, not 0 miles", () => {
+    const viewModel = buildWeekCommandCenterViewModel({
+      today: "2026-07-08",
+      week: makeWeek({
+        weekState: "future",
+        plannedMileage: 0,
+        workouts: [
+          makeWorkout({ id: "strength-1", sport: "strength", workoutType: "strength", intensityCategory: "strength", plannedDistance: null }),
+          makeWorkout({ id: "strength-2", plannedDate: "2026-07-15", sport: "strength", workoutType: "strength", intensityCategory: "strength", plannedDistance: null })
+        ]
+      })
+    });
+
+    expect(viewModel.progress.scheduledSessions).toBe(2);
+    render(createElement(WeekCommandCenter, { onAction: vi.fn(), viewModel }));
+    expect(screen.getByText("2 sessions scheduled")).toBeVisible();
+    expect(screen.queryByText("0 mi scheduled")).not.toBeInTheDocument();
   });
 
   it("does not treat a workout status as completed Strava mileage", () => {
@@ -252,6 +300,29 @@ describe("buildWeekCommandCenterViewModel", () => {
       deltaMiles: 2.5
     });
     expect(viewModel.progress.progressPercent).toBeCloseTo(80.91, 1);
+  });
+
+  it("does not present a schedule-derived mileage goal as the runner's target", () => {
+    const goal = {
+      id: "derived", trainingWeekId: "week-1", athleteAccountId: "athlete-1", weekStartDate: "2026-07-13",
+      metricKey: "weekly_run_distance" as const, category: "mileage" as const, goalType: "achievement" as const,
+      label: "Run 13 miles", description: "", targetValue: 13, minAcceptable: 12, maxAcceptable: 14,
+      unit: "mi" as const, evaluationMode: "range" as const, priority: "primary" as const,
+      status: "not_started" as const, isEditable: true, isEnabled: true,
+      createdAt: "2026-07-01T00:00:00", updatedAt: "2026-07-01T00:00:00"
+    };
+    const derived = buildWeekCommandCenterViewModel({
+      today: "2026-07-05",
+      week: makeWeek({ plannedMileage: 13, goals: [{ ...goal, source: "workouts" }], workouts: [makeWorkout({ plannedDistance: 13 })] })
+    });
+    expect(derived.progress.targetMiles).toBeNull();
+    expect(derived.progress.deltaMiles).toBeNull();
+
+    const chosen = buildWeekCommandCenterViewModel({
+      today: "2026-07-05",
+      week: makeWeek({ plannedMileage: 13, goals: [{ ...goal, source: "manual", targetValue: 11 }], workouts: [makeWorkout({ plannedDistance: 13 })] })
+    });
+    expect(chosen.progress).toMatchObject({ targetMiles: 11, deltaMiles: 2 });
   });
 
   it("offers planning for target-only upcoming weeks and editing once sessions exist", () => {
