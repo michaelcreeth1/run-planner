@@ -1,6 +1,6 @@
 import { AlertTriangle, CheckCircle2, ChevronDown, Copy, Plus, Save, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
-import type { Dispatch, RefObject, SetStateAction } from "react";
+import type { Dispatch, SetStateAction } from "react";
 import { flushSync } from "react-dom";
 import type {
   PlanWeekDraft,
@@ -16,12 +16,12 @@ import { formatCompactWeekRange, formatMileageGap, formatNumber, formatWeekday }
 import { defaultGoalForm } from "../../lib/forms";
 import { sessionTypeForWorkout, sessionTypeGroups, sessionTypes } from "../../lib/options";
 import { prescriptionTotals, scalePrescriptionDistance } from "../../lib/prescriptions";
-import { actualPerformedSessions, completedSessionCount } from "../../lib/weekMetrics";
+import { actualPerformedSessions } from "../../lib/weekMetrics";
 import { useModalDialog } from "../../hooks/useModalDialog";
 import { parseDurationSeconds } from "../../lib/workoutMetrics";
 import type { ApiErrorPresentation } from "../../lib/api";
 import { SessionPicker } from "../workouts/SessionPicker";
-import type { AlignmentItem, PerformedSession } from "../../types/domain";
+import type { AlignmentItem } from "../../types/domain";
 import type { PlanRule, RuleEvaluation } from "../goals/ruleEvaluation";
 import { buildPlanRules, evaluateRulesForWeek, goalMeasuresRule } from "../goals/ruleEvaluation";
 import {
@@ -29,7 +29,6 @@ import {
   effectiveWorkoutSport,
   evaluateGoalDraft,
   goalLabelFromDraft,
-  maxDraftRunDistance,
   newWorkoutDraft,
   rebuildPlanWeekDraftForStartingPoint,
   scaleDraftWorkoutsToMileage,
@@ -47,9 +46,7 @@ export function PlanWeekDrawer({
   error = null,
   isSaving,
   onClose,
-  onCompleteReview,
   onEditRule,
-  onResolveMatch,
   onSave,
   plan = null,
   rules = DEFAULT_SHARED_RULES,
@@ -61,9 +58,7 @@ export function PlanWeekDrawer({
   error?: ApiErrorPresentation | null;
   isSaving: boolean;
   onClose: () => void;
-  onCompleteReview: (weekId: string) => void;
   onEditRule?: (evaluation: RuleEvaluation, hasUnsavedChanges: boolean) => void;
-  onResolveMatch?: (session: PerformedSession) => void;
   onSave: (draft: PlanWeekDraft) => void;
   plan?: TrainingPlan | null;
   rules?: PlanRule[];
@@ -83,31 +78,17 @@ export function PlanWeekDrawer({
     .filter((goal) => goal.isEnabled && goal.source !== "workouts")
     .map((goal) => ({ goal, evaluation: evaluateGoalDraft(draft, goal) }));
   const scheduledMileage = sumDraftRunDistance(draft.workouts);
-  const scheduledQuality = countDraftHardSessions(draft.workouts);
-  const scheduledLongRun = maxDraftRunDistance(draft.workouts);
-  const hardDates = new Set(
-    draft.workouts
-      .filter((workout) => workout.intensityCategory === "workout" || workout.intensityCategory === "race")
-      .map((workout) => workout.plannedDate)
-  );
-  const hardDaysAreAdjacent = Array.from(hardDates).some((dateValue) => hardDates.has(addDays(dateValue, 1)));
-  const designatedLongRun = [...draft.workouts]
-    .filter((workout) => effectiveWorkoutSport(workout) === "run")
-    .sort((left, right) => Number(right.plannedDistance || 0) - Number(left.plannedDistance || 0))[0] ?? null;
   const sourceWeek = weekStack[draft.weekStartDate];
   const loggedDates = new Set(
     (sourceWeek ? actualPerformedSessions(sourceWeek) : []).map((session) => session.occurredAt.slice(0, 10))
   );
-  // Until something is scheduled or logged, empty days are unplanned rather than deliberate rest.
-  const hasScheduledTraining =
-    loggedDates.size > 0 || draft.workouts.some((workout) => effectiveWorkoutSport(workout) !== "rest");
-  const trainingDates = new Set([
-    ...loggedDates,
-    ...draft.workouts.filter((workout) => effectiveWorkoutSport(workout) !== "rest").map((workout) => workout.plannedDate)
-  ]);
-  const scheduledRestDays = 7 - trainingDates.size;
   const isAdjustingRemainingWeek = draft.weekState === "current" && draft.hasExistingPlan;
-  const completedSessions = sourceWeek ? completedSessionCount(sourceWeek) : 0;
+  const earlierDays = isAdjustingRemainingWeek
+    ? Array.from({ length: 7 }, (_, index) => addDays(draft.weekStartDate, index)).filter((day) => day < todayDateString())
+    : [];
+  const earlierLoggedMiles = (sourceWeek ? actualPerformedSessions(sourceWeek) : [])
+    .filter((session) => session.sport === "run" && session.occurredAt.slice(0, 10) < todayDateString())
+    .reduce((total, session) => total + (session.totalDistanceMeters ?? 0) / 1609.344, 0);
   const today = todayDateString();
   // A run recorded today but not yet matched is already in the logged total; let it stand in for
   // today's planned runs so the projection doesn't count the same miles twice.
@@ -158,23 +139,11 @@ export function PlanWeekDrawer({
     ({ goal, evaluation }) =>
       evaluation.status === "mismatch" && !isCoveredBySharedCheck(goal, sharedRuleIds)
   );
-  const hasLongRunTargetIssue = targetIssues.some(
-    ({ goal }) => goal.goalType === "achievement" && goal.category === "long_run"
-  );
   const sharedIssues = sharedEvaluations.filter(
-    (evaluation) =>
-      (evaluation.status === "warning" || evaluation.status === "fail") &&
-      !(evaluation.ruleId === "long-run-scheduled" && hasLongRunTargetIssue)
+    (evaluation) => evaluation.status === "warning" || evaluation.status === "fail"
   );
   const issueCount = sharedIssues.length + targetIssues.length;
-  const drawerTitle =
-    draft.weekState === "past"
-      ? "Review week"
-      : draft.weekState === "current" && draft.hasExistingPlan
-        ? "Adjust week"
-        : draft.hasExistingPlan
-          ? "Edit week plan"
-          : "Plan week";
+  const drawerTitle = draft.hasExistingPlan ? "Edit week" : "Plan week";
 
   function hasUnsavedChanges() {
     return draftSnapshot(draft) !== initialDraftSnapshotRef.current;
@@ -225,21 +194,7 @@ export function PlanWeekDrawer({
     };
   }, [isCopyWeekMenuOpen]);
 
-  if (draft.weekState === "past") {
-    return (
-      <PastWeekReviewDrawer
-        drawerRef={drawerRef}
-        error={error}
-        isSaving={isSaving}
-        onClose={handleClose}
-        onComplete={() => onCompleteReview(draft.weekId)}
-        onResolveMatch={onResolveMatch}
-        week={weekStack[draft.weekStartDate]}
-        weekEndDate={draft.weekEndDate}
-        weekStartDate={draft.weekStartDate}
-      />
-    );
-  }
+
 
   function updateDraft(updater: (current: PlanWeekDraft) => PlanWeekDraft) {
     setDraft((current) => (current ? updater(current) : current));
@@ -437,8 +392,8 @@ export function PlanWeekDrawer({
           )
         };
       }
-      const unit = rule.kind === "long_run_percent" ? "percent" : rule.kind === "long_run_scheduled" ? "mi" : "days";
-      const evaluationMode = ["rest_days", "long_run_scheduled"].includes(rule.kind) ? "at_least" : "at_most";
+      const unit = rule.kind === "long_run_percent" ? "percent" : "days";
+      const evaluationMode = rule.kind === "rest_days" ? "at_least" : "at_most";
       const threshold = rule.threshold === null ? "" : String(rule.threshold);
       return {
         ...current,
@@ -529,21 +484,6 @@ export function PlanWeekDrawer({
                 ) : null}
               </div>
             </div>
-            {isAdjustingRemainingWeek ? (
-              <p className="schedule-adjustment-note">
-                <CheckCircle2 aria-hidden="true" size={15} />
-                {completedSessions} completed session{completedSessions === 1 ? " stays" : "s stay"} fixed. Adjust only today and the remaining days.
-              </p>
-            ) : null}
-            <div className="schedule-draft-column-labels" aria-hidden="true">
-              <span />
-              <div>
-                <span>Type</span>
-                <span>Name</span>
-                <span>Mileage</span>
-                <span />
-              </div>
-            </div>
             <div className="schedule-draft">
               {Array.from({ length: 7 }, (_, index) => addDays(draft.weekStartDate, index)).map((dateValue) => {
                 const weekday = formatWeekday(dateValue);
@@ -556,8 +496,28 @@ export function PlanWeekDrawer({
                     )
                   : dayWorkouts;
                 const isEarlierDay = isAdjustingRemainingWeek && dateValue < todayDateString();
+                // Days already behind you can't change, so they fold into one line with what was logged.
+                if (isEarlierDay) {
+                  return dateValue === earlierDays[0] ? (
+                    <div className="schedule-draft-day schedule-draft-day--earlier" key="earlier-days">
+                      <div className="schedule-day-heading">
+                        <strong>
+                          {earlierDays.length === 1
+                            ? weekday
+                            : `${formatWeekday(earlierDays[0])}–${formatWeekday(earlierDays[earlierDays.length - 1])}`}
+                        </strong>
+                      </div>
+                      <div className="schedule-draft-sessions">
+                        <div className="schedule-fixed-row">
+                          <CheckCircle2 aria-hidden="true" size={15} />
+                          <span>{earlierLoggedMiles > 0 ? `${formatNumber(earlierLoggedMiles)} mi logged` : "Nothing logged"}</span>
+                        </div>
+                      </div>
+                    </div>
+                  ) : null;
+                }
                 const hasFixedSession = isAdjustingRemainingWeek && dayWorkouts.length > visibleDayWorkouts.length;
-                const isLibraryOpen = !isEarlierDay && libraryDate === dateValue;
+                const isLibraryOpen = libraryDate === dateValue;
                 const libraryId = `saved-workouts-${dateValue}`;
                 return (
                   <div className="schedule-draft-day" key={dateValue}>
@@ -565,8 +525,6 @@ export function PlanWeekDrawer({
                       <strong>{weekday}</strong>
                       {loggedDates.has(dateValue) ? (
                         <span className="schedule-rest schedule-rest--logged">Logged</span>
-                      ) : !dayWorkouts.length && !isEarlierDay ? (
-                        <span className="schedule-rest">{hasScheduledTraining ? "Rest" : "Unplanned"}</span>
                       ) : null}
                     </div>
                     <div
@@ -658,13 +616,13 @@ export function PlanWeekDrawer({
                             </div>
                           );
                         })
-                      ) : isEarlierDay || hasFixedSession ? (
+                      ) : hasFixedSession ? (
                         <div className="schedule-fixed-row">
                           <CheckCircle2 aria-hidden="true" size={15} />
-                          <span>{isEarlierDay ? "Earlier in week" : "Completed today"}</span>
+                          <span>Completed today</span>
                         </div>
                       ) : null}
-                      {!isEarlierDay ? (
+                      {(
                         <div className="schedule-day-actions">
                           <button
                             aria-label={`Add workout to ${weekday}`}
@@ -673,7 +631,7 @@ export function PlanWeekDrawer({
                             type="button"
                             onClick={() => addWorkout(dateValue)}
                           >
-                            <Plus size={14} aria-hidden="true" /> Add workout
+                            <Plus size={14} aria-hidden="true" /> Add
                           </button>
                           <button
                             aria-controls={isLibraryOpen ? libraryId : undefined}
@@ -684,10 +642,10 @@ export function PlanWeekDrawer({
                             type="button"
                             onClick={() => setLibraryDate(isLibraryOpen ? null : dateValue)}
                           >
-                            Use saved workout
+                            Saved workout
                           </button>
                         </div>
-                      ) : null}
+                      )}
                       {isLibraryOpen ? (
                         <SessionPicker
                           date={dateValue}
@@ -700,39 +658,6 @@ export function PlanWeekDrawer({
                   </div>
                 );
               })}
-            </div>
-          </section>
-
-          <section className="plan-week-section week-plan-section">
-            <div className="section-heading">
-              <h3>Week plan</h3>
-            </div>
-            <div className="week-plan-summary" aria-label="Week plan summary">
-              <WeekPlanMetric
-                detail={
-                  countsLoggedMileage
-                    ? `${formatNumber(loggedMileage)} mi completed + ${formatNumber(remainingMileage)} mi remaining${mileageTarget !== null ? ` · ${formatNumber(mileageTarget)} mi target${remainingGap ? ` · ${formatNumber(remainingGap)} mi gap` : ""}` : ""}`
-                    : mileageTarget !== null
-                      ? `${formatNumber(mileageTarget)} mi target`
-                      : undefined
-                }
-                label="Projected finish"
-                value={`${formatNumber(projectedMileage)} mi`}
-              />
-              <WeekPlanMetric
-                detail={scheduledQuality > 1 ? (hardDaysAreAdjacent ? "Back-to-back" : "Spaced apart") : undefined}
-                label="Hard days"
-                value={`${scheduledQuality} hard day${scheduledQuality === 1 ? "" : "s"}`}
-              />
-              <WeekPlanMetric
-                detail={designatedLongRun ? draftWorkoutTitle(designatedLongRun) : undefined}
-                label="Long run"
-                value={`${formatNumber(scheduledLongRun)} mi`}
-              />
-              <WeekPlanMetric
-                label="Recovery"
-                value={hasScheduledTraining ? `${scheduledRestDays} rest day${scheduledRestDays === 1 ? "" : "s"}` : "Not planned"}
-              />
             </div>
           </section>
 
@@ -797,7 +722,7 @@ export function PlanWeekDrawer({
           <SaveErrorNotice error={error} />
           <div className="plan-week-live-total" role="status" aria-live="polite" aria-label="Live projected finish">
             <strong>Projected finish {formatNumber(projectedMileage)} mi</strong>
-            <span>{mileageTarget !== null ? `${formatNumber(mileageTarget)} mi target · ${formatMileageGap(projectedMileage, mileageTarget)}` : "No mileage target"}</span>
+            {mileageTarget !== null ? <span>{`${formatNumber(mileageTarget)} mi target · ${formatMileageGap(projectedMileage, mileageTarget)}`}</span> : null}
           </div>
           <div className="editor-actions plan-week-actions">
             <button type="button" onClick={handleClose}>
@@ -854,16 +779,6 @@ function copySourceSummary(week: TrainingWeek): { primary: string; secondary: st
     return { primary: `${formatNumber(week.actualMileage)} mi logged`, secondary: "No schedule; copies activity" };
   }
   return { primary: "Empty", secondary: null };
-}
-
-function WeekPlanMetric({ detail, label, value }: { detail?: string; label: string; value: string }) {
-  return (
-    <div className="week-plan-metric">
-      <span>{label}</span>
-      <strong>{value}</strong>
-      {detail ? <small>{detail}</small> : null}
-    </div>
-  );
 }
 
 function TargetIssueRow({
@@ -1104,150 +1019,3 @@ function goalTarget(goal: PlanWeekGoalDraft | undefined) {
   return Number.isFinite(value) ? value : null;
 }
 
-function PastWeekReviewDrawer({
-  drawerRef,
-  error,
-  isSaving,
-  onClose,
-  onComplete,
-  onResolveMatch,
-  week,
-  weekEndDate,
-  weekStartDate
-}: {
-  drawerRef: RefObject<HTMLElement | null>;
-  error: ApiErrorPresentation | null;
-  isSaving: boolean;
-  onClose: () => void;
-  onComplete: () => void;
-  onResolveMatch?: (session: PerformedSession) => void;
-  week: TrainingWeek | undefined;
-  weekEndDate: string;
-  weekStartDate: string;
-}) {
-  const completedWorkouts = week ? completedSessionCount(week) : 0;
-  const goalOutcomes = week?.goalEvaluations ?? [];
-  const activityNames = new Map((week?.actualActivities ?? []).map((activity) => [activity.id, activity.name]));
-  const pendingMatches = (week ? actualPerformedSessions(week) : []).filter(
-    (session) => session.outcome === "unresolved" || session.evidenceChanged
-  );
-
-  return (
-    <div className="editor-backdrop">
-      <aside aria-label="Review week" aria-modal="true" className="editor-panel plan-week-panel" ref={drawerRef} role="dialog" tabIndex={-1}>
-        <header>
-          <div>
-            <h2>Review week</h2>
-            <span>{formatCompactWeekRange(weekStartDate, weekEndDate)}</span>
-          </div>
-          <button type="button" title="Close" onClick={onClose}>
-            <X size={18} />
-          </button>
-        </header>
-
-        <div className="plan-week-body">
-          <section className="plan-week-section">
-            <div className="section-heading">
-              <span className="section-step">1</span>
-              <h3>Week outcomes</h3>
-            </div>
-            <p className="plan-week-note">
-              This review is read-only. Completing it records the review without changing historical sessions, goals, or workout details.
-            </p>
-            {pendingMatches.length ? (
-              <div className="review-pending-matches" role="note">
-                <div className="review-pending-matches-heading">
-                  <AlertTriangle aria-hidden="true" size={16} />
-                  <strong>
-                    {pendingMatches.length} {pendingMatches.length === 1 ? "activity needs" : "activities need"} a match
-                  </strong>
-                </div>
-                <p>Totals below may shift once each recording is matched to its workout or marked unplanned.</p>
-                <ul>
-                  {pendingMatches.map((session) => {
-                    const name = session.recordings
-                      .map((recording) => activityNames.get(recording.stravaActivityId))
-                      .filter(Boolean)
-                      .join(" + ") || `Strava ${session.sport.replaceAll("_", " ")}`;
-                    const miles = (session.totalDistanceMeters ?? 0) / 1609.344;
-                    return (
-                      <li key={session.id}>
-                        <span>
-                          <strong>{name}</strong>
-                          <small>
-                            {formatWeekday(session.occurredAt.slice(0, 10))}
-                            {miles > 0 ? ` · ${formatNumber(miles)} mi` : ""}
-                          </small>
-                        </span>
-                        {onResolveMatch ? (
-                          <button type="button" onClick={() => onResolveMatch(session)}>Review match</button>
-                        ) : null}
-                      </li>
-                    );
-                  })}
-                </ul>
-              </div>
-            ) : null}
-            <div className="proposed-load">
-              <div>
-                <span>Planned mileage</span>
-                <strong>{formatNumber(week?.plannedMileage ?? 0)} mi</strong>
-              </div>
-              <div>
-                <span>Actual mileage</span>
-                <strong>{formatNumber(week?.actualMileage ?? 0)} mi</strong>
-              </div>
-              <div>
-                <span>Completed sessions</span>
-                <strong>{completedWorkouts}</strong>
-                <small>{week?.workouts.length ?? 0} scheduled</small>
-              </div>
-            </div>
-          </section>
-
-          <section className="plan-week-section">
-            <div className="section-heading">
-              <span className="section-step">2</span>
-              <h3>Goal outcomes</h3>
-            </div>
-            {goalOutcomes.length ? (
-              <div className="alignment-list">
-                {goalOutcomes.map((evaluation) => (
-                  <div className={`alignment-item alignment-item--${evaluation.status === "achieved" ? "aligned" : "mismatch"}`} key={evaluation.goalId}>
-                    {evaluation.status === "achieved" ? <CheckCircle2 size={16} /> : <AlertTriangle size={16} />}
-                    <div>
-                      <strong>{evaluation.summary}</strong>
-                      {evaluation.detail ? <span>{evaluation.detail}</span> : null}
-                    </div>
-                  </div>
-                ))}
-              </div>
-            ) : (
-              <p className="plan-week-note">No goals for this week.</p>
-            )}
-          </section>
-        </div>
-
-        <footer className="plan-week-footer">
-          <SaveErrorNotice error={error} />
-          <div className="editor-actions plan-week-actions">
-            <button type="button" onClick={onClose}>
-              <X size={17} />
-              <span>Close</span>
-            </button>
-            <button className="primary" disabled={isSaving} type="button" onClick={onComplete}>
-              <CheckCircle2 size={17} />
-              <span>
-                {isSaving
-                  ? "Saving"
-                  : pendingMatches.length
-                    ? `Complete with ${pendingMatches.length} unmatched`
-                    : "Complete review"}
-              </span>
-            </button>
-          </div>
-        </footer>
-      </aside>
-    </div>
-  );
-}

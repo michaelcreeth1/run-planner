@@ -507,11 +507,6 @@ export function WorkoutEditor({
           {stravaMatchOnly ? (
             <>
               <div className="workout-editor-basics">{stravaMatchField}</div>
-              {combiningWith ? null : (
-                <p className="strava-match-confirmation-note">
-                  Saving confirms this match, even if it was already selected.
-                </p>
-              )}
             </>
           ) : <>
           <div className="workout-editor-basics">

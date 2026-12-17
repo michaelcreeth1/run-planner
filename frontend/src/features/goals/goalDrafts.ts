@@ -42,7 +42,7 @@ function fieldToNumber(value: string): number | null {
   return Number.isFinite(parsed) ? parsed : null;
 }
 
-function inferLegacyMetric(goal: RecurringGoal): WeekGoalMetric | "" {
+function inferLegacyMetric(goal: Pick<RecurringGoal, "category" | "unit">): WeekGoalMetric | "" {
   const key = `${goal.category}:${goal.unit}`;
   const mapping: Record<string, WeekGoalMetric> = {
     "mileage:mi": "weekly_run_distance",
@@ -57,7 +57,17 @@ function inferLegacyMetric(goal: RecurringGoal): WeekGoalMetric | "" {
   return mapping[key] ?? "";
 }
 
-export function goalToDraft(goal: RecurringGoal): GoalDraft {
+/** The fields a saved goal is worded and edited from; standing goals and a week's own goals both have them. */
+export type SavedGoalFields = Pick<
+  RecurringGoal,
+  "id" | "category" | "unit" | "label" | "evaluationMode" | "targetValue" | "minAcceptable" | "maxAcceptable"
+> & {
+  metricKey?: WeekGoalMetric | null;
+  notes?: string;
+  mesocyclePhase?: MesocyclePhase | null;
+};
+
+export function goalToDraft(goal: SavedGoalFields): GoalDraft {
   const singleValue =
     goal.evaluationMode === "at_least"
       ? goal.minAcceptable ?? goal.targetValue
@@ -73,7 +83,7 @@ export function goalToDraft(goal: RecurringGoal): GoalDraft {
     value: numberToField(singleValue),
     minValue: numberToField(goal.minAcceptable),
     maxValue: numberToField(goal.maxAcceptable),
-    notes: goal.notes,
+    notes: goal.notes ?? "",
     mesocyclePhase: goal.mesocyclePhase ?? ""
   };
 }
@@ -192,7 +202,7 @@ export function goalSentence(draft: GoalDraft, metric: SentenceMetric): string {
  * A saved goal's wording, built from what it measures rather than the label stored when it was created,
  * so a goal reads the same on every page. Goals with no known metric keep their stored label.
  */
-export function savedGoalSentence(goal: RecurringGoal): string {
+export function savedGoalSentence(goal: SavedGoalFields): string {
   const draft = goalToDraft(goal);
   if (!draft.metricKey) {
     return goal.label;

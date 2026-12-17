@@ -1,6 +1,5 @@
 import {
   CalendarDays,
-  CheckCircle2,
   FilePen,
   Library,
   PanelLeftClose,
@@ -27,7 +26,6 @@ import { ProgressView } from "./features/progress/ProgressView";
 import { SettingsView } from "./features/settings/SettingsView";
 import { WeekGoalEditor } from "./features/weekGoals/WeekGoalEditor";
 import { WeekView } from "./features/weekBoard/WeekView";
-import { isCompletelyEmptyWeek } from "./features/weekBoard/weekState";
 import { buildPlanRules } from "./features/goals/ruleEvaluation";
 import type { RuleEvaluation } from "./features/goals/ruleEvaluation";
 import { buildPlanWeekDraft, planWeekDraftToPayload } from "./features/weekPlanner/planWeekDrafts";
@@ -42,8 +40,6 @@ import type { ApiErrorPresentation } from "./lib/api";
 import { addDays, daysBetween, parseDate, startOfWeek, todayDateString } from "./lib/dates";
 import {
   formatCompactWeekRange,
-  formatCompactWeekRangeFromStart,
-  formatNumber,
   formatShortDate,
   formatWeekday
 } from "./lib/formatters";
@@ -88,13 +84,6 @@ const primaryTabs = [
 ] as const;
 
 type Theme = "light" | "dark";
-type WeekReviewHandoff = {
-  nextWeekStart: string;
-  reviewedWeekStart: string;
-  wasEmpty: boolean;
-  completedMileage: number;
-  scheduledMileage: number;
-};
 type ScheduleChangeNotice = {
   detail: string;
   undo: { workoutId: string };
@@ -178,8 +167,6 @@ function AppShell() {
   const [parkedPlanWeek, setParkedPlanWeek] = useState<ParkedPlanWeek | null>(null);
   const parkedPlanWeekDraft = parkedPlanWeek?.draft ?? null;
   const [resumedPlanWeekDraft, setResumedPlanWeekDraft] = useState<PlanWeekDraft | null>(null);
-  // A past-week review the runner stepped out of to resolve a match; it reopens when the match editor closes.
-  const [reviewToResume, setReviewToResume] = useState<string | null>(null);
   const [ruleEditRequest, setRuleEditRequest] = useState<RuleEditRequest | null>(null);
   const [stravaMatch, setStravaMatch] = useState<StravaMatchDraft | null>(null);
   const [stravaStatus, setStravaStatus] = useState<StravaStatus | null>(null);
@@ -189,8 +176,6 @@ function AppShell() {
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
   const [copyingPriorWeekId, setCopyingPriorWeekId] = useState<string | null>(null);
   const [isSavingPlanWeek, setIsSavingPlanWeek] = useState(false);
-  const [pendingPlanWeekStart, setPendingPlanWeekStart] = useState<string | null>(null);
-  const [weekReviewHandoff, setWeekReviewHandoff] = useState<WeekReviewHandoff | null>(null);
   const [scheduleChangeNotice, setScheduleChangeNotice] = useState<ScheduleChangeNotice | null>(null);
   const mainRef = useRef<HTMLElement | null>(null);
 
@@ -295,18 +280,6 @@ function AppShell() {
     }
   }, [activeTab]);
 
-  useEffect(() => {
-    if (!reviewToResume || editor || stravaMatch || planWeekDraft) {
-      return;
-    }
-    const reviewWeek = weekStack[reviewToResume];
-    setReviewToResume(null);
-    if (reviewWeek) {
-      setPlanWeekSaveError(null);
-      setPlanWeekDraft(buildPlanWeekDraft(reviewWeek, weekStack));
-    }
-  }, [editor, planWeekDraft, reviewToResume, stravaMatch, weekStack]);
-
   const sharedPlanRules = useMemo(
     () => buildPlanRules({
       defaultGoals: defaultGoalsQuery.data ?? [],
@@ -365,12 +338,9 @@ function AppShell() {
     setPlanWeekSaveError(null);
     setParkedPlanWeek(null);
     setResumedPlanWeekDraft(null);
-    setReviewToResume(null);
     setRuleEditRequest(null);
     setStravaMatch(null);
     setIsSavingPlanWeek(false);
-    setPendingPlanWeekStart(null);
-    setWeekReviewHandoff(null);
     setCopyingPriorWeekId(null);
     setIsSyncing(false);
     setLoadingWeekStarts(new Set());
@@ -590,18 +560,6 @@ function AppShell() {
     didApplyInitialTimelineRange.current = true;
     recenterVisibleWeeks(weekStart, timelineSummary);
   }, [recenterVisibleWeeks, timelineSummary, weekStart]);
-
-  useEffect(() => {
-    if (!pendingPlanWeekStart) {
-      return;
-    }
-    const pendingWeek = weekStack[pendingPlanWeekStart];
-    if (!pendingWeek) {
-      return;
-    }
-    setPlanWeekDraft(buildPlanWeekDraft(pendingWeek, weekStack));
-    setPendingPlanWeekStart(null);
-  }, [pendingPlanWeekStart, weekStack]);
 
   useEffect(() => {
     if (!copyWeekSourceAnchor) {
@@ -900,6 +858,10 @@ function AppShell() {
   }
 
   function openPlanWeek(targetWeek: TrainingWeek) {
+    // Past weeks are done: they are read on the week page, not edited.
+    if (targetWeek.weekState === "past") {
+      return;
+    }
     if (parkedPlanWeekDraft?.weekStartDate === targetWeek.weekStartDate) {
       resumeParkedPlanWeek();
       return;
@@ -970,11 +932,6 @@ function AppShell() {
       return;
     }
     if (draft.weekState === "past") {
-      setApiError({
-        kind: "response",
-        title: "Past week is read-only",
-        detail: "Past weeks can only be completed through the review flow."
-      });
       return;
     }
     const mutationKey = "plan-week";
@@ -1012,72 +969,6 @@ function AppShell() {
       if (isCurrent) {
         setIsSavingPlanWeek(false);
       }
-    }
-  }
-
-  async function completeWeekReview(weekId: string) {
-    if (blockStaleWrite("completing the week review")) {
-      return;
-    }
-    const mutationKey = "plan-week";
-    if (!startMutation(mutationKey)) {
-      return;
-    }
-    // "Close empty week" runs from the week header with no drawer open; its errors need the page banner.
-    const startedFromDrawer = planWeekDraft !== null;
-    const request = beginDataRequest();
-    setIsSavingPlanWeek(true);
-    setPlanWeekSaveError(null);
-    try {
-      const sourceWeek = Object.values(weekStack).find((candidate) => candidate.id === weekId);
-      const savedWeek = await fetchJson<TrainingWeek>(`/api/weeks/${weekId}/review`, {
-        method: "POST",
-        signal: request.signal
-      });
-      if (!request.isCurrent()) {
-        return;
-      }
-      setWeekStack((current) => ({
-        ...current,
-        [savedWeek.weekStartDate]: savedWeek
-      }));
-      closePlanWeek();
-      setWeekReviewHandoff({
-        reviewedWeekStart: savedWeek.weekStartDate,
-        nextWeekStart: addDays(savedWeek.weekStartDate, 7),
-        wasEmpty: sourceWeek ? isCompletelyEmptyWeek(sourceWeek) : false,
-        completedMileage: savedWeek.actualMileage,
-        scheduledMileage: savedWeek.plannedMileage
-      });
-      loadTrainingTimeline();
-      loadAnalyticsPlanning();
-      setApiError(null);
-    } catch (error) {
-      if (request.isCurrent()) {
-        const presentation = toApiErrorPresentation(error, "Could not complete the week review.");
-        if (startedFromDrawer) {
-          setPlanWeekSaveError(presentation);
-        } else {
-          setApiError(presentation);
-        }
-      }
-    } finally {
-      const isCurrent = request.isCurrent();
-      request.finish();
-      finishMutation(mutationKey);
-      if (isCurrent) {
-        setIsSavingPlanWeek(false);
-      }
-    }
-  }
-
-  function planNextWeek(nextWeekStart: string) {
-    setWeekReviewHandoff(null);
-    setPendingPlanWeekStart(nextWeekStart);
-    selectWeek(nextWeekStart, "time-rail");
-    if (weekStack[nextWeekStart]) {
-      setPlanWeekDraft(buildPlanWeekDraft(weekStack[nextWeekStart], weekStack));
-      setPendingPlanWeekStart(null);
     }
   }
 
@@ -1734,7 +1625,6 @@ function AppShell() {
               onOpenPlan={() => navigateToTab("plan")}
               onSelectTimeWeek={(start) => selectWeek(start, "time-rail")}
               onSelectWeek={(start) => selectWeek(start, "week-stack")}
-              onSkipReview={completeWeekReview}
               selectedWeekStart={weekStart}
               timelineIndex={timelineIndex}
               today={todayDateString()}
@@ -1888,24 +1778,12 @@ function AppShell() {
           />
         ) : null}
         <div className="status-toast-stack">
-          {weekReviewHandoff && !planWeekDraft ? (
-            <StatusBanner
-              tone="success"
-              icon={<CheckCircle2 size={18} />}
-              title={weekReviewHandoff.wasEmpty ? "Week closed" : "Review complete"}
-              detail={reviewHandoffDetail(weekReviewHandoff)}
-              actionLabel={`Plan ${formatCompactWeekRangeFromStart(weekReviewHandoff.nextWeekStart)}`}
-              onAction={() => planNextWeek(weekReviewHandoff.nextWeekStart)}
-              onDismiss={() => setWeekReviewHandoff(null)}
-              variant="toast"
-            />
-          ) : null}
           {parkedPlanWeekDraft && !planWeekDraft ? (
             <StatusBanner
               tone="info"
               icon={<FilePen size={18} />}
-              title="Week changes kept"
-              detail={`Your unsaved changes to ${formatCompactWeekRange(parkedPlanWeekDraft.weekStartDate, parkedPlanWeekDraft.weekEndDate)} are waiting. Return to finish and save them.`}
+              title="Unsaved week changes"
+              detail={formatCompactWeekRange(parkedPlanWeekDraft.weekStartDate, parkedPlanWeekDraft.weekEndDate)}
               actionLabel="Return to week"
               onAction={resumeParkedPlanWeek}
               secondaryActionLabel="Discard"
@@ -1937,12 +1815,6 @@ function AppShell() {
             startsDirty={resumedPlanWeekDraft !== null}
             weekStack={weekStack}
             onClose={closePlanWeek}
-            onCompleteReview={completeWeekReview}
-            onResolveMatch={(session) => {
-              setReviewToResume(planWeekDraft.weekStartDate);
-              closePlanWeek();
-              openPerformedSessionEdit(session);
-            }}
             onEditRule={(evaluation, hasUnsavedChanges) => {
               const destination = evaluation.origin === "baseline" ? "baseline" : "plan";
               const goalId = destination === "plan"
@@ -2267,14 +2139,3 @@ function App() {
 }
 
 export default App;
-
-function reviewHandoffDetail(handoff: WeekReviewHandoff) {
-  if (handoff.wasEmpty) {
-    return "No training was logged. Plan the next week when you are ready.";
-  }
-  const completed = `${formatNumber(handoff.completedMileage)} mi completed`;
-  const result = handoff.scheduledMileage > 0
-    ? `${completed} of ${formatNumber(handoff.scheduledMileage)} scheduled.`
-    : `${completed}.`;
-  return `${result} Carry it into next week while it is fresh.`;
-}

@@ -226,7 +226,6 @@ describe("WorkoutEditor", () => {
     );
 
     expect(screen.getByLabelText("Strava match")).toHaveValue(workout.id);
-    expect(screen.getByText(/even if it was already selected/i)).toBeVisible();
     expect(screen.getByText("Wed, Jul 15 · 5 mi")).toBeVisible();
     await user.click(screen.getByRole("button", { name: "Save match" }));
 

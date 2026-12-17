@@ -3,7 +3,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
 import { describe, expect, it, vi } from "vitest";
-import type { TrainingWeek, PlanWeekSummary, TrainingPlan } from "../../types/domain";
+import type { RecurringGoal, TrainingWeek, PlanWeekSummary, TrainingPlan } from "../../types/domain";
 import { ProfileProvider } from "../../lib/profile";
 import { addDays, startOfWeek } from "../../lib/dates";
 import { server } from "../../test/server";
@@ -76,6 +76,13 @@ function makeSummary(overrides: Partial<PlanWeekSummary>): PlanWeekSummary {
 }
 
 
+const restGoal: RecurringGoal = {
+  id: "rest", trainingPlanId: null, athleteAccountId: "athlete-1", metricKey: "rest_day_count", mesocyclePhase: null,
+  category: "recovery", goalType: "guardrail", label: "At least 1 rest day", description: "", targetValue: 1,
+  minAcceptable: 1, maxAcceptable: null, unit: "days", evaluationMode: "at_least", priority: "guardrail", notes: "",
+  createdAt: "", updatedAt: ""
+};
+
 describe("compact goal heatmap", () => {
   it("shows the heatmap when opened, centers this week, and explains a tapped cell before navigation", async () => {
     const user = userEvent.setup();
@@ -83,7 +90,7 @@ describe("compact goal heatmap", () => {
     const starts: string[] = [];
     // The plan started months ago; the initial matrix must still center on today.
     const plan = { name: "Autumn", recurringGoals: [], mesocycles: [], weekSummaries: Array.from({ length: 16 }, (_, index) => makeSummary({ weekStartDate: addDays(currentStart, (index - 12) * 7), weekEndDate: addDays(currentStart, (index - 12) * 7 + 6) })) } as unknown as TrainingPlan;
-    vi.mocked(useRuleContext).mockReturnValue({ plan, defaultGoals: [], isLoading: false, error: null });
+    vi.mocked(useRuleContext).mockReturnValue({ plan, defaultGoals: [restGoal], isLoading: false, error: null });
     server.use(http.get(apiUrl("/api/weeks/:start"), ({ params }) => {
       const start = String(params.start);
       starts.push(start);
@@ -112,7 +119,7 @@ describe("compact goal heatmap", () => {
 
   it("keeps the grid to one tab stop and reloads saved weeks once it is back on screen", async () => {
     let requests = 0;
-    vi.mocked(useRuleContext).mockReturnValue({ plan: null, defaultGoals: [], isLoading: false, error: null });
+    vi.mocked(useRuleContext).mockReturnValue({ plan: null, defaultGoals: [restGoal], isLoading: false, error: null });
     server.use(http.get(apiUrl("/api/weeks/:start"), ({ params }) => {
       requests += 1;
       const start = String(params.start);

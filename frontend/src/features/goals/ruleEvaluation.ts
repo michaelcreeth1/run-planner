@@ -22,7 +22,6 @@ export type RuleKind =
   | "rest_days"
   | "hard_days"
   | "long_run_percent"
-  | "long_run_scheduled"
   | "down_week_rhythm";
 
 export type PlanRule = {
@@ -83,10 +82,6 @@ const QUALITY_TYPES = new Set([
 
 // A limit can be slightly exceeded before it reads as a hard failure.
 const LIMIT_WARNING_TOLERANCE = 1.1;
-
-// Actual activities carry no workout labels, so a completed run only counts as
-// a long run when it takes up a meaningful share of the week.
-const ACTUAL_LONG_RUN_MIN_SHARE = 0.25;
 
 // Ratio-based guidance is misleading while a week is still only a sketch.
 // Wait until there are enough planned runs for a percentage to be useful.
@@ -171,17 +166,6 @@ export function buildPlanRules({
       threshold: longRunLimit,
       excludedPhases: overriddenPhases(phaseGoals, "long_run_share"),
       ...originFor(longRunPercentGoal)
-    },
-    {
-      id: "long-run-scheduled",
-      kind: "long_run_scheduled",
-      label: "Long run scheduled",
-      goalType: "achievement",
-      category: "long_run",
-      metricKey: "longest_run_distance",
-      threshold: null,
-      origin: plan ? "plan" : "baseline",
-      originLabel: ""
     }
   ];
   const rules = builtInRules.filter((rule) =>
@@ -279,8 +263,6 @@ export function evaluateRule(rule: PlanRule, input: RuleWeekInput, today: string
       return { ...base, ...evaluateHardDays(rule, week, basis) };
     case "long_run_percent":
       return { ...base, ...evaluateLongRunPercent(rule, week, basis) };
-    case "long_run_scheduled":
-      return { ...base, ...evaluateLongRunScheduled(week, today, basis) };
     case "down_week_rhythm":
       return { ...base, ...evaluateDownWeekRhythm(input) };
   }
@@ -378,7 +360,7 @@ function evaluateHardDays(rule: PlanRule, week: TrainingWeek, basis: EvaluationB
   if (count > limit) {
     return {
       status: "fail",
-      reason: `${count} hard ${pluralDay(count)} ${word}; limit is ${formatNumber(limit)}.`,
+      reason: `${count} hard ${pluralDay(count)} ${word}.`,
       metrics,
       relatedWorkoutIds
     };
@@ -386,7 +368,7 @@ function evaluateHardDays(rule: PlanRule, week: TrainingWeek, basis: EvaluationB
   if (count >= 2 && hasBackToBackDates(hardDates)) {
     return {
       status: "warning",
-      reason: `${count} hard days ${word} back-to-back; spread them out for recovery.`,
+      reason: `${count} hard days ${word} back-to-back.`,
       metrics,
       relatedWorkoutIds
     };
@@ -407,7 +389,7 @@ function evaluateLongRunPercent(rule: PlanRule, week: TrainingWeek, basis: Evalu
   if (basis === "planned" && plannedRuns.length < MIN_RUNS_FOR_LONG_RUN_SHARE) {
     return {
       status: "pending",
-      reason: `Add at least ${MIN_RUNS_FOR_LONG_RUN_SHARE} runs before checking the long-run share.`
+      reason: `Needs ${MIN_RUNS_FOR_LONG_RUN_SHARE} runs.`
     };
   }
   if (!longRun) {
@@ -430,69 +412,22 @@ function evaluateLongRunPercent(rule: PlanRule, week: TrainingWeek, basis: Evalu
   const relatedWorkoutIds = longRun.workoutId ? [longRun.workoutId] : [];
 
   if (percent <= limit) {
-    return { status: "pass", reason: `Long run is ${Math.round(percent)}% of the weekly mileage.`, metrics, relatedWorkoutIds };
+    return { status: "pass", reason: `Long run is ${Math.round(percent)}% of the week.`, metrics, relatedWorkoutIds };
   }
   if (percent <= limit * LIMIT_WARNING_TOLERANCE) {
     return {
       status: "warning",
-      reason: `Long run is ${Math.round(percent)}% of the week, just over the ${formatNumber(limit)}% limit.`,
+      reason: `Long run is ${Math.round(percent)}% of the week, just over.`,
       metrics,
       relatedWorkoutIds
     };
   }
   return {
     status: "fail",
-    reason: `Long run is ${Math.round(percent)}% of the weekly mileage; limit is ${formatNumber(limit)}%.`,
+    reason: `Long run is ${Math.round(percent)}% of the week.`,
     metrics,
     relatedWorkoutIds
   };
-}
-
-function evaluateLongRunScheduled(week: TrainingWeek, today: string, basis: EvaluationBasis): PartialEvaluation {
-  if (isRaceWeek(week)) {
-    return { status: "not_applicable", reason: "Race week — the race replaces the long run." };
-  }
-
-  if (basis === "actual") {
-    const longest = longestActualRun(week);
-    if (!longest || week.actualMileage <= 0) {
-      return { status: "fail", reason: "No long run completed this week." };
-    }
-    const share = longest.distance / week.actualMileage;
-    if (share >= ACTUAL_LONG_RUN_MIN_SHARE) {
-      return {
-        status: "pass",
-        reason: `${longest.title} · ${formatNumber(longest.distance)} mi.`,
-        metrics: `Long run ${formatNumber(longest.distance)} mi`
-      };
-    }
-    return {
-      status: "fail",
-      reason: `Longest run was ${formatNumber(longest.distance)} mi (${Math.round(share * 100)}% of the week) — no true long run completed.`
-    };
-  }
-
-  const longRun = plannedLongRunWorkout(week);
-  if (longRun) {
-    const distance = longRun.plannedDistance ?? 0;
-    return {
-      status: "pass",
-      reason: distance > 0 ? `${longRun.title} · ${formatNumber(distance)} mi.` : `${longRun.title} is on the schedule.`,
-      metrics: distance > 0 ? `Long run ${formatNumber(distance)} mi` : undefined,
-      relatedWorkoutIds: [longRun.id]
-    };
-  }
-  const plannedRuns = week.workouts.filter((workout) => workout.sport === "run");
-  if (plannedRuns.length < MIN_RUNS_FOR_LONG_RUN_SHARE) {
-    return {
-      status: "pending",
-      reason: "The week is still taking shape — add the remaining runs before checking for a long run."
-    };
-  }
-  if (week.weekStartDate > today) {
-    return { status: "warning", reason: "No long run scheduled yet — there is still time to add one." };
-  }
-  return { status: "fail", reason: "No long run on the schedule this week." };
 }
 
 function evaluateDownWeekRhythm(input: RuleWeekInput): PartialEvaluation {
@@ -522,7 +457,7 @@ function evaluateDownWeekRhythm(input: RuleWeekInput): PartialEvaluation {
   if (weekIndex % cadence === 0) {
     return {
       status: "warning",
-      reason: `Every ${ordinal(cadence)} week of ${phaseLabel} should be a down week; this one is not.`,
+      reason: `Should be a down week (every ${ordinal(cadence)} week of ${phaseLabel}).`,
       metrics: rhythmMetrics(summary, cadence)
     };
   }
@@ -700,13 +635,6 @@ function withNote(metrics: string, note: string | null) {
 
 export function isUnplannedWeek(week: TrainingWeek) {
   return week.workouts.length === 0 && week.plannedMileage <= 0;
-}
-
-function isRaceWeek(week: TrainingWeek) {
-  return (
-    week.purpose === "race_week" ||
-    week.workouts.some((workout) => workout.workoutType === "race" || workout.intensityCategory === "race")
-  );
 }
 
 function isQualityWorkout(workout: Workout) {

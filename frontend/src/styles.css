@@ -603,8 +603,6 @@ h2 {
 }
 
 .week-command-stat strong,
-.week-goal-summary-item strong,
-.proposed-load strong,
 .metric-cell strong,
 .mileage-line-chart-summary strong,
 .load-band-summary strong,
@@ -2855,7 +2853,6 @@ dt {
 }
 
 .week-slate-context span,
-.week-goal-summary-item span,
 .week-command-stat > span {
   color: var(--text-secondary);
   display: block;
@@ -2918,22 +2915,6 @@ dt {
   margin-top: 2px;
 }
 
-.week-command-stats--outcomes .week-command-stat {
-  padding-right: 42px;
-}
-
-.week-command-stat-outcome {
-  align-items: center;
-  border-radius: 50%;
-  display: inline-flex;
-  height: 24px;
-  justify-content: center;
-  position: absolute;
-  right: 10px;
-  top: 2px;
-  width: 24px;
-}
-
 .week-command-stat-outcome--hit {
   background: var(--tint-success-bg);
   color: var(--tint-success-text);
@@ -2942,25 +2923,6 @@ dt {
 .week-command-stat-outcome--missed {
   background: var(--tint-danger-bg);
   color: var(--tint-danger-text);
-}
-
-.week-goal-summary {
-  display: grid;
-  gap: 14px;
-  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
-}
-
-.week-goal-summary-item strong {
-  display: block;
-  margin-top: 5px;
-}
-
-.week-goal-summary-item small {
-  color: var(--text-secondary);
-  display: block;
-  font-size: 0.8rem;
-  line-height: 1.45;
-  margin-top: 4px;
 }
 
 .week-goal-summary-item--success strong {
@@ -3691,10 +3653,6 @@ dt {
     font-size: 0.76rem;
   }
 
-  .week-command-stats--outcomes .week-command-stat {
-    padding-right: 35px;
-  }
-
   .week-schedule-panel > header {
     gap: 8px;
   }
@@ -3878,13 +3836,6 @@ dt {
   line-height: 1.45;
 }
 
-.strava-match-confirmation-note {
-  color: var(--text-secondary);
-  font-size: 0.8rem;
-  line-height: 1.45;
-  margin: -2px 0 0;
-}
-
 .editor-panel form,
 .editor-panel label {
   display: grid;
@@ -4038,10 +3989,17 @@ dt {
   opacity: 0.62;
 }
 
+/* A column, so Save sits at the bottom of the drawer even when the week is short. */
 .plan-week-panel {
+  display: flex;
+  flex-direction: column;
   max-width: 720px;
   padding: 0;
   width: min(100%, 720px);
+}
+
+.plan-week-panel > * {
+  flex-shrink: 0;
 }
 
 .plan-week-panel > header {
@@ -4103,31 +4061,10 @@ dt {
   gap: 8px;
 }
 
-.section-heading .section-step {
-  align-items: center;
-  background: var(--bg-muted);
-  border: 1px solid var(--border-subtle);
-  border-radius: 999px;
-  color: var(--text-secondary);
-  display: inline-flex;
-  font-size: 0.72rem;
-  font-weight: 650;
-  height: 24px;
-  justify-content: center;
-  width: 24px;
-}
-
 .section-heading h3 {
   font-size: 1rem;
   font-weight: 700;
   letter-spacing: -0.01em;
-  margin: 0;
-}
-
-.plan-week-note {
-  color: var(--text-secondary);
-  font-size: 0.86rem;
-  line-height: 1.45;
   margin: 0;
 }
 
@@ -4172,71 +4109,6 @@ dt {
   padding-left: 0;
 }
 
-.proposed-load {
-  display: grid;
-  gap: 8px;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-}
-
-.proposed-load > div {
-  background: var(--bg-subtle);
-  border-radius: var(--radius-md);
-  min-width: 0;
-  padding: 11px 12px;
-}
-
-.proposed-load span {
-  color: var(--text-secondary);
-  display: block;
-  font-size: 0.72rem;
-  font-weight: 600;
-  letter-spacing: var(--tracking-caps);
-  text-transform: uppercase;
-}
-
-.proposed-load strong {
-  display: block;
-  font-size: 1.05rem;
-  margin-top: 4px;
-}
-
-.proposed-load small {
-  color: var(--text-secondary);
-  display: block;
-  font-size: 0.76rem;
-  margin-top: 2px;
-}
-
-.week-plan-summary {
-  display: grid;
-  gap: 8px;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-}
-
-.week-plan-metric {
-  background: var(--bg-subtle);
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-md);
-  min-width: 0;
-  padding: 10px 12px;
-}
-
-.week-plan-metric span {
-  color: var(--text-secondary);
-  display: block;
-  font-size: 0.68rem;
-  font-weight: 650;
-  letter-spacing: var(--tracking-caps);
-  text-transform: uppercase;
-}
-
-.week-plan-metric strong {
-  display: block;
-  font-size: 0.9rem;
-  margin-top: 4px;
-  white-space: nowrap;
-}
-
 .plan-check-clear {
   align-items: center;
   background: var(--tint-success-bg);
@@ -4264,7 +4136,6 @@ dt {
   font-size: 0.76rem;
 }
 
-.alignment-list,
 .schedule-draft {
   display: grid;
   gap: 8px;
@@ -4417,18 +4288,25 @@ dt {
   border-top-color: var(--tint-warning-border);
 }
 
-.schedule-draft-day,
-.schedule-draft-column-labels {
-  display: grid;
-  gap: 8px;
-  grid-template-columns: 36px minmax(0, 1fr);
-}
-
 .schedule-draft-day {
   align-items: start;
   border-bottom: 1px solid var(--border-subtle);
+  display: grid;
+  gap: 8px;
+  grid-template-columns: 36px minmax(0, 1fr);
   min-height: 38px;
   padding: 5px 0;
+}
+
+/* Days already behind you fold into one summary line. */
+.schedule-draft-day--earlier {
+  align-items: center;
+  display: flex;
+  gap: 12px;
+}
+
+.schedule-draft-day--earlier .schedule-day-heading {
+  white-space: nowrap;
 }
 
 .schedule-draft-day:last-child {
@@ -4492,21 +4370,6 @@ dt {
   .schedule-day-actions button {
     min-height: 44px;
   }
-}
-
-.schedule-draft-column-labels {
-  color: var(--text-secondary);
-  font-size: 0.68rem;
-  font-weight: 650;
-  letter-spacing: var(--tracking-caps);
-  padding: 0 0 2px;
-  text-transform: uppercase;
-}
-
-.schedule-draft-column-labels > div {
-  display: grid;
-  gap: 6px;
-  grid-template-columns: minmax(0, 0.85fr) minmax(0, 1.15fr) 68px 32px;
 }
 
 .schedule-draft-workout {
@@ -4637,7 +4500,6 @@ dt {
   font-size: 0.78rem;
 }
 
-.schedule-adjustment-note,
 .schedule-fixed-row {
   align-items: center;
   color: var(--text-secondary);
@@ -4647,7 +4509,6 @@ dt {
   margin: -4px 0 2px;
 }
 
-.schedule-adjustment-note svg,
 .schedule-fixed-row svg {
   color: var(--tint-success-text);
   flex: 0 0 auto;
@@ -4656,15 +4517,6 @@ dt {
 .schedule-fixed-row {
   min-height: 32px;
   padding: 0 10px;
-}
-
-.week-plan-metric small {
-  color: var(--text-secondary);
-  display: block;
-  font-size: 0.68rem;
-  font-weight: 500;
-  line-height: 1.3;
-  margin-top: 3px;
 }
 
 .copy-week-control {
@@ -4791,21 +4643,6 @@ dt {
   margin: 0;
 }
 
-.alignment-list {
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-}
-
-.alignment-item {
-  align-items: center;
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-md);
-  display: grid;
-  gap: 8px;
-  grid-template-columns: 18px minmax(0, 1fr);
-  min-height: 44px;
-  padding: 8px;
-}
-
 .alignment-item--aligned {
   background: var(--tint-success-bg);
   border-color: var(--tint-success-border);
@@ -4816,24 +4653,6 @@ dt {
   background: var(--tint-warning-bg);
   border-color: var(--tint-warning-border);
   color: var(--tint-warning-text);
-}
-
-.alignment-item strong,
-.alignment-item span {
-  display: block;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.alignment-item strong {
-  font-size: 0.82rem;
-}
-
-.alignment-item span {
-  font-size: 0.74rem;
-  margin-top: 2px;
 }
 
 .plan-week-actions {
@@ -4851,6 +4670,7 @@ dt {
   border-top: 1px solid var(--border-subtle);
   bottom: 0;
   box-shadow: 0 -6px 16px -8px rgba(16, 24, 40, 0.08);
+  margin-top: auto;
   position: sticky;
 }
 
@@ -5796,7 +5616,6 @@ button.goal-impact-cell:focus-visible {
   container-type: inline-size;
   display: grid;
 }
-
 
 .activity-table-head,
 .activity-table-row {
@@ -7381,9 +7200,7 @@ article.activity-table-row:has(.activity-open-week:focus-visible) {
     max-width: none;
   }
 
-  .segmented-control,
-  .alignment-list,
-  .proposed-load {
+  .segmented-control {
     grid-template-columns: 1fr;
   }
 
@@ -7396,14 +7213,6 @@ article.activity-table-row:has(.activity-open-week:focus-visible) {
     order: 1;
     padding-left: 24px;
     width: 100%;
-  }
-
-  .week-plan-summary {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
-  .schedule-draft-column-labels {
-    display: none;
   }
 
   .form-grid {
@@ -9975,92 +9784,6 @@ article.activity-table-row:has(.activity-open-week:focus-visible) {
 }
 
 /* Keep the daily workflow compact while preserving detailed training controls. */
-.week-training-summary-toggle {
-  display: none;
-}
-
-.review-pending-matches {
-  background: var(--tint-warning-bg);
-  border: 1px solid var(--tint-warning-border);
-  border-radius: var(--radius-md);
-  color: var(--text-primary);
-  display: grid;
-  gap: 6px;
-  margin-bottom: 14px;
-  padding: 12px 14px;
-}
-
-.review-pending-matches-heading {
-  align-items: center;
-  color: var(--tint-warning-text);
-  display: flex;
-  gap: 8px;
-}
-
-.review-pending-matches p {
-  color: var(--text-secondary);
-  font-size: 0.8rem;
-  margin: 0;
-}
-
-.review-pending-matches ul {
-  display: grid;
-  gap: 6px;
-  list-style: none;
-  margin: 4px 0 0;
-  padding: 0;
-}
-
-.review-pending-matches li {
-  align-items: center;
-  background: var(--bg-surface);
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-sm);
-  display: flex;
-  gap: 12px;
-  justify-content: space-between;
-  padding: 8px 10px;
-}
-
-.review-pending-matches li > span {
-  display: grid;
-  min-width: 0;
-}
-
-.review-pending-matches li strong {
-  font-size: 0.86rem;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.review-pending-matches li small {
-  color: var(--text-secondary);
-  font-size: 0.74rem;
-}
-
-.review-pending-matches li button {
-  background: var(--bg-surface);
-  border: 1px solid var(--border-strong);
-  border-radius: 999px;
-  color: var(--text-primary);
-  cursor: pointer;
-  flex-shrink: 0;
-  font: inherit;
-  font-size: 0.78rem;
-  font-weight: 650;
-  min-height: 30px;
-  padding: 0 12px;
-}
-
-.review-pending-matches li button:hover {
-  background: var(--bg-muted);
-}
-
-.review-pending-matches li button:focus-visible {
-  box-shadow: var(--focus-ring);
-  outline: 0;
-}
 
 .plan-week-save-error {
   align-items: flex-start;
@@ -10393,32 +10116,6 @@ article.activity-table-row:has(.activity-open-week:focus-visible) {
   .week-progress-details {
     font-size: 0.75rem;
     gap: 3px 10px;
-  }
-
-  .week-training-summary-toggle {
-    align-items: center;
-    background: transparent;
-    border: 0;
-    color: var(--text-secondary);
-    cursor: pointer;
-    display: flex;
-    font-size: 0.8rem;
-    gap: 8px;
-    min-height: 36px;
-    padding: 0;
-    width: 100%;
-  }
-
-  .week-training-summary-toggle svg {
-    margin-left: auto;
-  }
-
-  .week-training-summary-toggle span {
-    color: var(--tint-warning-text);
-  }
-
-  .week-training-summary-toggle[aria-expanded="true"] svg {
-    transform: rotate(180deg);
   }
 
   .week-command-stats[data-mobile-expanded="false"] {

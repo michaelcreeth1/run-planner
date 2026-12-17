@@ -67,7 +67,6 @@ export function SessionPicker({ date, disabled = false, id, onQuickSession, onSe
             ))}
           </div>
           <h3>Saved workouts</h3>
-          <p className="field-help">Add an independent copy of a library workout.</p>
         </>
       ) : null}
       {onQuickSession || templates.length > INLINE_SEARCH_THRESHOLD ? (

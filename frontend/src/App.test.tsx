@@ -953,29 +953,6 @@ describe("App mutation handling", () => {
     await user.click(screen.getByRole("button", { name: "Sign in" }));
   }
 
-  it("shows a failed close of an empty week on the page, with no drawer open", async () => {
-    const user = userEvent.setup();
-    const pastWeekStart = addDays(startOfWeek(new Date()), -14);
-    useAuthenticatedAppHandlers();
-    server.use(
-      http.get(apiUrl("/api/weeks/:weekStartDate"), ({ params }) => {
-        const start = String(params.weekStartDate);
-        return HttpResponse.json({ ...emptyWeek(start), weekState: start < startOfWeek(new Date()) ? "past" : "current" });
-      }),
-      http.post(apiUrl("/api/weeks/:weekId/review"), () =>
-        HttpResponse.json({ detail: "Review service unavailable." }, { status: 503 })
-      )
-    );
-    window.history.replaceState(null, "", `/week/${pastWeekStart}`);
-    render(<App />);
-    await signIn(user);
-
-    await user.click(await screen.findByRole("button", { name: "Close empty week" }));
-
-    expect(await screen.findByText("Could not complete the week review.")).toBeVisible();
-    expect(screen.queryByRole("heading", { name: /Review week|Plan week/ })).not.toBeInTheDocument();
-  });
-
   it("guards a pending week-plan save and keeps the drawer open on failure", async () => {
     const user = userEvent.setup();
     let saveRequests = 0;

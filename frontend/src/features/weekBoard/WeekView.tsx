@@ -11,6 +11,7 @@ import { buildWeekContextStrip } from "./buildWeekContextStrip";
 import type { TrainingTimelineIndex } from "../../hooks/useTrainingTimeline";
 import type { ActualActivity, PerformedSession, TrainingPlan, TrainingWeek, WeekGoal, Workout } from "../../types/domain";
 import { addDays, startOfWeek } from "../../lib/dates";
+import { sessionNeedsMatch } from "../../lib/weekMetrics";
 import { useModalDialog } from "../../hooks/useModalDialog";
 import {
   formatCompactWeekRange,
@@ -44,7 +45,6 @@ export function WeekView({
   onOpenPlan,
   onSelectTimeWeek,
   onSelectWeek,
-  onSkipReview,
   selectedWeekStart,
   timelineIndex,
   today,
@@ -77,7 +77,6 @@ export function WeekView({
   onOpenPlan: () => void;
   onSelectTimeWeek: (weekStart: string) => void;
   onSelectWeek: (weekStart: string) => void;
-  onSkipReview: (weekId: string) => void;
   selectedWeekStart: string;
   timelineIndex: TrainingTimelineIndex;
   today: string;
@@ -237,7 +236,6 @@ export function WeekView({
             onDeriveWeekGoals={onDeriveWeekGoals}
             onEditGoal={onEditGoal}
             onOpenPlanWeek={onOpenPlanWeek}
-            onSkipReview={onSkipReview}
             onSync={onSync}
             onScheduleAction={(kind, workout) => setScheduleAction({ kind, workout })}
             movingWorkout={
@@ -315,7 +313,6 @@ function WeekRow({
   onDeriveWeekGoals,
   onEditGoal,
   onOpenPlanWeek,
-  onSkipReview,
   onSync,
   onScheduleAction,
   onMoveWorkout,
@@ -343,7 +340,6 @@ function WeekRow({
   onDeriveWeekGoals: (week: TrainingWeek) => void;
   onEditGoal: (goal: WeekGoal) => void;
   onOpenPlanWeek: (week: TrainingWeek) => void;
-  onSkipReview: (weekId: string) => void;
   onSync: () => void;
   onScheduleAction: (kind: "move" | "copy", workout: Workout) => void;
   onMoveWorkout: (workout: Workout, plannedDate: string) => void;
@@ -380,7 +376,6 @@ function WeekRow({
             onDeriveWeekGoals={onDeriveWeekGoals}
             onEditGoal={onEditGoal}
             onOpenPlanWeek={onOpenPlanWeek}
-            onSkipReview={onSkipReview}
             onSync={onSync}
             onScheduleAction={onScheduleAction}
             movingWorkout={movingWorkout}
@@ -474,7 +469,6 @@ function ExpandedWeekBoard({
   onEditGoal,
   onOpenWorkout,
   onOpenPlanWeek,
-  onSkipReview,
   onSync,
   onScheduleAction,
   onCancelMove,
@@ -498,7 +492,6 @@ function ExpandedWeekBoard({
   onEditGoal: (goal: WeekGoal) => void;
   onOpenWorkout: (workout: Workout, performedSession?: PerformedSession | null) => void;
   onOpenPlanWeek: (week: TrainingWeek) => void;
-  onSkipReview: (weekId: string) => void;
   onSync: () => void;
   onScheduleAction: (kind: "move" | "copy", workout: Workout) => void;
   onCancelMove: () => void;
@@ -547,7 +540,6 @@ function ExpandedWeekBoard({
       onEditPerformedSession={onEditPerformedSession}
       onEditGoal={onEditGoal}
       onOpenPlanWeek={onOpenPlanWeek}
-      onSkipReview={onSkipReview}
       onSync={onSync}
       onScheduleAction={onScheduleAction}
       movingWorkout={movingWorkout}
@@ -575,7 +567,6 @@ function WeekSlate({
   onEditGoal,
   onOpenWorkout,
   onOpenPlanWeek,
-  onSkipReview,
   onSync,
   onScheduleAction,
   onCancelMove,
@@ -598,7 +589,6 @@ function WeekSlate({
   onEditGoal: (goal: WeekGoal) => void;
   onOpenWorkout: (workout: Workout, performedSession?: PerformedSession | null) => void;
   onOpenPlanWeek: (week: TrainingWeek) => void;
-  onSkipReview: (weekId: string) => void;
   onSync: () => void;
   onScheduleAction: (kind: "move" | "copy", workout: Workout) => void;
   onCancelMove: () => void;
@@ -627,7 +617,6 @@ function WeekSlate({
             onDeriveWeekGoals,
             onEditGoal,
             onOpenPlanWeek,
-            onSkipReview,
             onSync,
             week
           })
@@ -635,7 +624,7 @@ function WeekSlate({
       />
 
       {!viewModel.isUnplanned ? (
-        <WeekChecksCard week={week} onEditWorkout={onEdit} onOpenPlanWeek={onOpenPlanWeek} />
+        <WeekChecksCard goalCards={viewModel.goalCards} week={week} onEditWorkout={onEdit} onOpenPlanWeek={onOpenPlanWeek} />
       ) : null}
 
       {!viewModel.isUnplanned ? (
@@ -933,6 +922,7 @@ function WeekSchedule({
                     <PerformedSessionItem
                       activities={entry.activities}
                       key={`session-${entry.session.id}`}
+                      needsMatch={sessionNeedsMatch(entry.session, { workouts, performedSessions })}
                       onEdit={onEditPerformedSession}
                       session={entry.session}
                     />
@@ -989,7 +979,6 @@ function handleWeekCommandAction(
     onDeriveWeekGoals,
     onEditGoal,
     onOpenPlanWeek,
-    onSkipReview,
     onSync,
     week
   }: {
@@ -998,16 +987,11 @@ function handleWeekCommandAction(
     onDeriveWeekGoals: (week: TrainingWeek) => void;
     onEditGoal: (goal: WeekGoal) => void;
     onOpenPlanWeek: (week: TrainingWeek) => void;
-    onSkipReview: (weekId: string) => void;
     onSync: () => void;
     week: TrainingWeek;
   }
 ) {
-  if (actionId === "skip_review") {
-    onSkipReview(week.id);
-    return;
-  }
-  if (["plan_week", "edit_plan", "adjust_rest", "review_week", "edit_goals"].includes(actionId)) {
+  if (["plan_week", "edit_week", "edit_goals"].includes(actionId)) {
     onOpenPlanWeek(week);
     return;
   }
@@ -1208,17 +1192,21 @@ function ActualActivityItem({ activity }: { activity: ActualActivity }) {
 
 function PerformedSessionItem({
   activities,
+  needsMatch,
   onEdit,
   session
 }: {
   activities: ActualActivity[];
+  /** False for a run with nothing planned that day, which simply reads as unplanned. */
+  needsMatch: boolean;
   onEdit?: (session: PerformedSession) => void;
   session: PerformedSession;
 }) {
   const title = activities.length > 0
     ? activities.map((activity) => activity.name).join(" + ")
     : `Strava ${session.sport.replaceAll("_", " ")}`;
-  const needsReview = session.outcome === "unresolved" || session.evidenceChanged;
+  const needsReview = needsMatch;
+  const outcome = session.outcome === "unresolved" && !needsMatch ? "unplanned" : session.outcome;
   return (
     <div className={`actual-item performed-session-item${needsReview ? " needs-review" : ""}`}>
       <div className="workout-title-row">
@@ -1239,7 +1227,7 @@ function PerformedSessionItem({
           Review match
         </button>
       ) : (
-        <small>{needsReview ? "Review match" : outcomeLabel(session.outcome)}</small>
+        <small>{needsReview ? "Review match" : outcomeLabel(outcome)}</small>
       )}
       <SessionActions label={`Actions for ${title}`}>
         {onEdit ? (

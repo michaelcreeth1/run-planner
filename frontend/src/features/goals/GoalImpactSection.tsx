@@ -113,7 +113,7 @@ export function GoalImpactSection({
   const unchartedGoalLabels = useMemo(() => {
     const chartedMetrics = new Set(
       rules
-        .filter((rule) => rule.kind !== "long_run_scheduled" && rule.kind !== "down_week_rhythm")
+        .filter((rule) => rule.kind !== "down_week_rhythm")
         .map((rule) => rule.metricKey)
     );
     const activeGoals = [...(plan?.recurringGoals.filter((goal) => !goal.mesocyclePhase) ?? []), ...defaultGoals];

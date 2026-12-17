@@ -23,8 +23,6 @@ describe("buildWeekCommandCenterViewModel", () => {
     const current = buildWeekCommandCenterViewModel({ week, today: "2026-07-13" });
     expect(current.progress).toMatchObject({ completedMiles: 0, completedSessions: 0, projectedMiles: 0 });
     const reviewed = buildWeekCommandCenterViewModel({ week, today: "2026-07-20" });
-    expect(reviewed.compactStats?.find((stat) => stat.label === "Quality")?.value).toBe("0 hard days");
-    expect(reviewed.compactStats?.find((stat) => stat.label === "Long run")?.value).not.toBe("5 mi");
     expect(reviewed.progress.completedSessions).toBe(0);
     const occurrenceWeek = { ...week, weekStartDate: "2026-07-06", weekEndDate: "2026-07-12" };
     expect(completedSessionCount(occurrenceWeek)).toBe(1);
@@ -69,7 +67,6 @@ describe("buildWeekCommandCenterViewModel", () => {
     });
 
     expect(viewModel.narrative).toBe("Keep this easy after travel.");
-    expect(viewModel.compactStats?.find((stat) => stat.label === "Mileage")?.value).toBe("0 / 42 mi planned");
   });
 
   it("uses plain week-state language and never derives a conflicting purpose", () => {
@@ -87,7 +84,7 @@ describe("buildWeekCommandCenterViewModel", () => {
     expect(viewModel.purposeTag).toBe("");
     expect(viewModel.purposeTag).not.toBe("Recovery");
     expect(viewModel.actionButtons).toEqual([
-      { id: "adjust_rest", label: "Adjust week", variant: "primary", icon: "calendar" }
+      { id: "edit_week", label: "Edit week", variant: "primary", icon: "calendar" }
     ]);
   });
 
@@ -121,45 +118,21 @@ describe("buildWeekCommandCenterViewModel", () => {
     ]);
   });
 
-  it("treats an empty historical week as unplanned rather than completed rest", () => {
-    const viewModel = buildWeekCommandCenterViewModel({
+  it("asks nothing of a past week, empty or not", () => {
+    const empty = buildWeekCommandCenterViewModel({
       today: "2026-07-20",
       week: makeWeek({ weekState: "past" })
     });
-
-    expect(viewModel.modeLabel).toBe("Empty week");
-    expect(viewModel.isUnplanned).toBe(true);
-    expect(viewModel.actionButtons).toEqual([
-      { id: "skip_review", label: "Close empty week", variant: "primary", icon: "check" }
-    ]);
-    expect(viewModel.compactStats?.find((stat) => stat.label === "Recovery")?.value).toBe("Not planned");
-    expect(viewModel.compactStats?.some((stat) => stat.outcome === "missed")).toBe(false);
-  });
-
-  it("gives no verdict on a reviewed long run when the week had no long-run goal", () => {
-    const viewModel = buildWeekCommandCenterViewModel({
-      today: "2026-07-25",
-      week: makeWeek({
-        weekState: "past",
-        actualMileage: 5,
-        actualActivities: [{
-          id: "activity-1",
-          stravaActivityId: "strava-1",
-          name: "Lunchtime run",
-          sportType: "Run",
-          startDateLocal: "2026-07-15T12:00:00",
-          activityDate: "2026-07-15",
-          distance: 8046.72,
-          distanceMiles: 5,
-          movingTime: 2700,
-          averageHeartrate: null
-        }]
-      })
+    const planned = buildWeekCommandCenterViewModel({
+      today: "2026-07-20",
+      week: makeWeek({ weekState: "past", plannedMileage: 5, workouts: [makeWorkout({ plannedDistance: 5 })] })
     });
 
-    const longRun = viewModel.compactStats?.find((stat) => stat.label === "Long run");
-    expect(longRun?.value).toBe("5 mi");
-    expect(longRun?.outcome).toBeUndefined();
+    expect(empty.isUnplanned).toBe(true);
+    for (const viewModel of [empty, planned]) {
+      expect(viewModel.modeLabel).toBe("");
+      expect(viewModel.actionButtons).toEqual([]);
+    }
   });
 
   it("headlines an upcoming week of non-run sessions by session count, not 0 miles", () => {
@@ -196,39 +169,8 @@ describe("buildWeekCommandCenterViewModel", () => {
         workouts: [workout]
       })
     });
-    const reviewed = buildWeekCommandCenterViewModel({
-      today: "2026-07-20",
-      week: makeWeek({
-        weekState: "past",
-        plannedMileage: 5,
-        workouts: [workout],
-        reviewedAt: "2026-07-20T12:00:00Z"
-      })
-    });
 
-    expect(current.compactStats?.find((stat) => stat.label === "Mileage")).toMatchObject({
-      value: "0 / 5 mi",
-      detail: "done / projected"
-    });
-    expect(current.compactStats?.find((stat) => stat.label === "Long run")?.detail).not.toContain("Completed:");
-    expect(reviewed.modeLabel).toBe("Reviewed");
-    expect(reviewed.actionButtons).toEqual([
-      { id: "review_week", label: "Review week", variant: "primary", icon: "check" }
-    ]);
-  });
-
-  it("keeps review available after an empty week has been closed", () => {
-    const reviewed = buildWeekCommandCenterViewModel({
-      today: "2026-07-20",
-      week: makeWeek({
-        weekState: "past",
-        reviewedAt: "2026-07-20T12:00:00Z"
-      })
-    });
-
-    expect(reviewed.actionButtons).toEqual([
-      { id: "review_week", label: "Review week", variant: "primary", icon: "check" }
-    ]);
+    expect(current.progress).toMatchObject({ completedMiles: 0, completedSessions: 0, projectedMiles: 5 });
   });
 
   it("counts imported sessions and ignores status-only completions", () => {
@@ -268,7 +210,7 @@ describe("buildWeekCommandCenterViewModel", () => {
       })
     });
 
-    expect(viewModel.primarySummary).toContain("1 completed");
+    expect(viewModel.progress.completedSessions).toBe(1);
   });
 
   it("separates completed, scheduled, projected, and target mileage for the week header", () => {
@@ -344,7 +286,7 @@ describe("buildWeekCommandCenterViewModel", () => {
       { id: "plan_week", label: "Plan week", variant: "primary", icon: "calendar" }
     ]);
     expect(scheduled.actionButtons).toEqual([
-      { id: "edit_plan", label: "Edit plan", variant: "primary", icon: "calendar" }
+      { id: "edit_week", label: "Edit week", variant: "primary", icon: "calendar" }
     ]);
   });
 });

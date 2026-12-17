@@ -1,4 +1,4 @@
-import type { TrainingWeek } from "../types/domain";
+import type { PerformedSession, TrainingWeek } from "../types/domain";
 
 export function completedSessionCount(week: TrainingWeek) {
   const performedSessions = actualPerformedSessions(week);
@@ -44,3 +44,35 @@ export function remainingPlannedMileage(week: TrainingWeek, today: string) {
     workout.sport === "run" && workout.plannedDate >= today && !resolvedWorkoutIds.has(workout.id)
       ? total + (workout.plannedDistance ?? 0) : total, 0);
 }
+
+/**
+ * Whether a recording still needs the runner to say which workout it was. Only a run with an open
+ * workout of the same sport planned that day could be one; anything else simply counts as unplanned,
+ * and can still be linked to a workout from its menu.
+ */
+export function sessionNeedsMatch(
+  session: PerformedSession,
+  week: Pick<TrainingWeek, "workouts" | "performedSessions">
+) {
+  if (session.evidenceChanged) {
+    return true;
+  }
+  if (session.outcome !== "unresolved") {
+    return false;
+  }
+  const day = session.occurredAt.slice(0, 10);
+  const matchedWorkoutIds = new Set(
+    (week.performedSessions ?? [])
+      .filter((candidate) => candidate.association === "associated" && candidate.plannedWorkoutId)
+      .map((candidate) => candidate.plannedWorkoutId)
+  );
+  return week.workouts.some(
+    (workout) =>
+      workout.plannedDate === day &&
+      workout.sport === session.sport &&
+      workout.sport !== "rest" &&
+      (workout.status === "planned" || workout.status === "moved") &&
+      !matchedWorkoutIds.has(workout.id)
+  );
+}
+
