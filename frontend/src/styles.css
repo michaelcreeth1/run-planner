@@ -631,9 +631,138 @@ h1 {
   margin-top: 2px;
 }
 
-.status-banner-action {
+.status-banner.info {
+  background: var(--tint-info-bg);
+  color: var(--tint-info-text);
+}
+
+.status-banner > div:not(.status-banner-actions) {
+  min-width: 0;
+}
+
+.status-banner-actions {
+  align-items: center;
+  display: flex;
+  flex-shrink: 0;
+  gap: 8px;
   margin-left: auto;
+}
+
+.status-banner-action {
+  align-items: center;
+  background: var(--bg-surface);
+  border: 1px solid currentColor;
+  border-radius: 999px;
+  color: inherit;
+  cursor: pointer;
+  display: inline-flex;
+  font-size: 0.82rem;
+  font-weight: 650;
+  min-height: 32px;
+  padding: 0 12px;
   white-space: nowrap;
+}
+
+.status-banner-action:hover {
+  background: color-mix(in srgb, currentColor 12%, var(--bg-surface));
+}
+
+.status-banner-action:focus-visible,
+.status-banner-dismiss:focus-visible {
+  box-shadow: var(--focus-ring);
+  outline: 0;
+}
+
+.status-banner-action--quiet {
+  background: transparent;
+  border-color: transparent;
+}
+
+.status-banner-action--quiet:hover {
+  background: color-mix(in srgb, currentColor 10%, transparent);
+}
+
+.status-banner-dismiss {
+  align-items: center;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  cursor: pointer;
+  color: inherit;
+  display: inline-flex;
+  height: 32px;
+  justify-content: center;
+  padding: 0;
+  width: 32px;
+}
+
+.status-banner-dismiss:hover {
+  background: color-mix(in srgb, currentColor 10%, transparent);
+}
+
+.status-toast-stack {
+  bottom: max(20px, env(safe-area-inset-bottom));
+  display: grid;
+  gap: 10px;
+  left: 50%;
+  max-width: calc(100vw - 32px);
+  position: fixed;
+  transform: translateX(-50%);
+  width: 540px;
+  z-index: 40;
+}
+
+.status-toast-stack:empty {
+  display: none;
+}
+
+.status-banner--toast {
+  border: 1px solid var(--tint-success-border);
+  box-shadow: var(--shadow-lg);
+  margin: 0;
+  animation: status-toast-in 180ms ease-out;
+}
+
+/* Tints are translucent in dark mode; layer them over an opaque surface so the toast reads cleanly over content. */
+.status-banner--toast.success {
+  background: linear-gradient(var(--tint-success-bg), var(--tint-success-bg)), var(--bg-surface);
+}
+
+.status-banner--toast.info {
+  background: linear-gradient(var(--tint-info-bg), var(--tint-info-bg)), var(--bg-surface);
+  border-color: var(--tint-info-border);
+}
+
+@keyframes status-toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+
+@media (max-width: 860px) {
+  .status-toast-stack {
+    /* Clear the fixed bottom navigation, which already includes the safe-area inset. */
+    bottom: calc(72px + env(safe-area-inset-bottom));
+  }
+}
+
+@media (max-width: 520px) {
+  .status-banner--toast {
+    align-items: flex-start;
+    flex-wrap: wrap;
+  }
+
+  .status-banner--toast .status-banner-actions {
+    justify-content: flex-end;
+    width: 100%;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .status-banner--toast {
+    animation: none;
+  }
 }
 
 .mileage-trend {
@@ -3791,6 +3920,17 @@ dt {
   min-width: 0;
 }
 
+/* Base for helper copy; panels and forms refine spacing where they need to. */
+.field-help {
+  color: var(--text-secondary);
+  font-size: 0.84rem;
+  line-height: 1.45;
+}
+
+.settings-card > .field-help {
+  margin: 0;
+}
+
 .editor-panel .field-help {
   color: var(--text-tertiary);
   font-size: 0.75rem;
@@ -4718,6 +4858,18 @@ dt {
   color: var(--text-secondary);
   display: grid;
   justify-items: center;
+}
+
+.placeholder-view--compact {
+  min-height: 240px;
+}
+
+.placeholder-content p:empty {
+  display: none;
+}
+
+.placeholder-action {
+  margin-top: 8px;
 }
 
 .placeholder-content {
