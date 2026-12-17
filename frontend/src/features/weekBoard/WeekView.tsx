@@ -6,7 +6,6 @@ import { MileageTrendBadge } from "../../components/shared/MileageTrendBadge";
 import { WeekChecksCard } from "../../components/week/WeekChecksCard";
 import { WeekCommandCenter } from "../../components/week/WeekCommandCenter";
 import { WeekContextStrip } from "../../components/week/WeekContextStrip";
-import { WeekReviewHandoff } from "../../components/week/WeekReviewHandoff";
 import { buildWeekCommandCenterViewModel } from "../weekGoals/buildWeekCommandCenterViewModel";
 import { buildWeekContextStrip } from "./buildWeekContextStrip";
 import type { TrainingTimelineIndex } from "../../hooks/useTrainingTimeline";
@@ -42,14 +41,11 @@ export function WeekView({
   onJumpToThisWeek,
   onLoadNewerWeeks,
   onLoadOlderWeeks,
-  onDismissReviewHandoff,
   onOpenPlan,
-  onPlanNextWeek,
   onSelectTimeWeek,
   onSelectWeek,
   onSkipReview,
   selectedWeekStart,
-  reviewHandoff,
   timelineIndex,
   today,
   week,
@@ -78,14 +74,11 @@ export function WeekView({
   onJumpToThisWeek: () => void;
   onLoadNewerWeeks: () => void;
   onLoadOlderWeeks: () => void;
-  onDismissReviewHandoff: () => void;
   onOpenPlan: () => void;
-  onPlanNextWeek: (weekStartDate: string) => void;
   onSelectTimeWeek: (weekStart: string) => void;
   onSelectWeek: (weekStart: string) => void;
   onSkipReview: (weekId: string) => void;
   selectedWeekStart: string;
-  reviewHandoff: { nextWeekStart: string; reviewedWeekStart: string; wasEmpty: boolean } | null;
   timelineIndex: TrainingTimelineIndex;
   today: string;
   week: TrainingWeek | null;
@@ -224,14 +217,6 @@ export function WeekView({
         }}
         onOpenPlan={onOpenPlan}
       />
-      {reviewHandoff && reviewHandoff.reviewedWeekStart === week?.weekStartDate ? (
-        <WeekReviewHandoff
-          nextWeekStart={reviewHandoff.nextWeekStart}
-          onDismiss={onDismissReviewHandoff}
-          onPlanNextWeek={onPlanNextWeek}
-          wasEmpty={reviewHandoff.wasEmpty}
-        />
-      ) : null}
       <section className="week-stack-layout" aria-busy={isLoading}>
         <section className="week-timeline" aria-label="Training week timeline" ref={timelineRef}>
         <div className="week-stack-sentinel" aria-hidden="true" ref={olderWeeksSentinelRef} />

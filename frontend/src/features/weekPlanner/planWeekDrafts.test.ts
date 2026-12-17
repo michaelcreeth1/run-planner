@@ -14,6 +14,8 @@ import {
   deriveGoalDraftsFromSchedule,
   draftWorkoutsFromWeek,
   evaluatePlanAlignment,
+  goalDraftFromWeekGoal,
+  goalLabelFromDraft,
   isUsablePriorWeek,
   planWeekDraftToPayload,
   rebuildPlanWeekDraftForStartingPoint,
@@ -22,6 +24,19 @@ import {
 } from "./planWeekDrafts";
 
 describe("plan week draft helpers", () => {
+  it("keeps a saved goal's metric and limit wording when it becomes a draft", () => {
+    const draft = goalDraftFromWeekGoal({
+      id: "hard", trainingWeekId: "week-1", athleteAccountId: "athlete-1", weekStartDate: "2026-07-13",
+      metricKey: "hard_training_day_count", category: "quality", goalType: "guardrail",
+      label: "No more than 2 hard days", description: "", targetValue: 2, minAcceptable: null, maxAcceptable: 2,
+      unit: "days", evaluationMode: "at_most", priority: "secondary", status: "not_started", source: "default",
+      isEditable: true, isEnabled: true, createdAt: "2026-07-01T00:00:00", updatedAt: "2026-07-01T00:00:00"
+    }, "Existing");
+    expect(draft.metricKey).toBe("hard_training_day_count");
+    expect(goalLabelFromDraft(draft)).toBe("No more than 2 hard days");
+    expect(goalLabelFromDraft({ ...draft, goalType: "achievement", label: "" })).toBe("No more than 2 hard days");
+  });
+
   it("suggests conservative load changes by purpose", () => {
     expect(suggestLoad(30, "aerobic_build", []).suggestedMileage).toBe(31.2);
     expect(suggestLoad(30, "down_week", []).suggestedMileage).toBe(24);

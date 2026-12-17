@@ -1025,97 +1025,6 @@ h1 {
   transition: grid-template-columns 180ms ease;
 }
 
-.week-review-handoff {
-  align-items: center;
-  background: var(--tint-success-bg);
-  border: 1px solid var(--tint-success-border);
-  border-radius: var(--radius-lg);
-  display: grid;
-  gap: 12px;
-  grid-template-columns: 38px minmax(0, 1fr) auto 30px;
-  margin-bottom: 16px;
-  padding: 12px 12px 12px 14px;
-}
-
-.week-review-handoff-icon {
-  align-items: center;
-  background: var(--bg-surface);
-  border-radius: 10px;
-  color: var(--success);
-  display: flex;
-  height: 36px;
-  justify-content: center;
-  width: 36px;
-}
-
-.week-review-handoff > div:nth-child(2) {
-  display: grid;
-  gap: 2px;
-  min-width: 0;
-}
-
-.week-review-handoff > div:nth-child(2) > span {
-  color: var(--success);
-  font-size: 0.66rem;
-  font-weight: 700;
-  letter-spacing: var(--tracking-caps);
-  text-transform: uppercase;
-}
-
-.week-review-handoff strong {
-  font-size: 0.92rem;
-}
-
-.week-review-handoff small {
-  color: var(--text-secondary);
-  line-height: 1.35;
-}
-
-.week-review-handoff button {
-  cursor: pointer;
-  font: inherit;
-}
-
-.week-review-handoff-primary {
-  align-items: center;
-  background: var(--success);
-  border: 1px solid var(--success);
-  border-radius: 999px;
-  color: var(--text-on-primary);
-  display: inline-flex;
-  font-size: 0.8rem;
-  font-weight: 650;
-  gap: 7px;
-  min-height: 34px;
-  padding: 6px 11px;
-}
-
-.week-review-handoff-primary:hover,
-.week-review-handoff-primary:focus-visible {
-  filter: brightness(0.95);
-  outline: 0;
-}
-
-.week-review-handoff-dismiss {
-  align-items: center;
-  background: transparent;
-  border: 0;
-  border-radius: 8px;
-  color: var(--text-secondary);
-  display: flex;
-  height: 30px;
-  justify-content: center;
-  padding: 0;
-  width: 30px;
-}
-
-.week-review-handoff-dismiss:hover,
-.week-review-handoff-dismiss:focus-visible {
-  background: var(--bg-surface);
-  color: var(--text-primary);
-  outline: 0;
-}
-
 .week-stack-layout:has(.time-rail.is-expanded),
 .week-stack-layout:has(.time-rail.is-pinned),
 .week-stack-layout:has(.time-rail:focus-within) {
@@ -4607,6 +4516,19 @@ dt {
   color: var(--text-primary);
 }
 
+.session-mileage-field--timed:has(input:placeholder-shown) {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.session-mileage-field--timed input:placeholder-shown + span {
+  display: none;
+}
+
+.session-mileage-field--timed input::placeholder {
+  color: var(--text-secondary);
+  opacity: 1;
+}
+
 .schedule-draft-workout .session-mileage-field input {
   appearance: textfield;
   -moz-appearance: textfield;
@@ -4651,6 +4573,11 @@ dt {
 .schedule-rest {
   color: var(--text-secondary);
   font-size: 0.72rem;
+}
+
+.schedule-rest--logged {
+  color: var(--tint-success-text);
+  font-weight: 600;
 }
 
 .schedule-draft-workout span {
@@ -4769,6 +4696,12 @@ dt {
   outline: 0;
 }
 
+.copy-week-option-source {
+  display: grid;
+  justify-items: end;
+  text-align: right;
+}
+
 .copy-week-option strong {
   color: var(--text-secondary);
   font-size: 0.76rem;
@@ -4776,9 +4709,19 @@ dt {
   white-space: nowrap;
 }
 
+.copy-week-option small {
+  color: var(--text-muted);
+  font-size: 0.7rem;
+  white-space: nowrap;
+}
+
 .copy-week-option:disabled {
   cursor: wait;
   opacity: 0.55;
+}
+
+.copy-week-option--empty:disabled {
+  cursor: default;
 }
 
 .session-remove {
@@ -7459,21 +7402,6 @@ article.activity-table-row:has(.activity-open-week:focus-visible) {
 }
 
 @media (max-width: 560px) {
-  .week-review-handoff {
-    grid-template-columns: 36px minmax(0, 1fr) 30px;
-  }
-
-  .week-review-handoff-primary {
-    grid-column: 1 / -1;
-    grid-row: 2;
-    justify-content: center;
-  }
-
-  .week-review-handoff-dismiss {
-    grid-column: 3;
-    grid-row: 1;
-  }
-
   .week-checks-card {
     padding: 0 0 16px;
   }
@@ -9952,6 +9880,120 @@ article.activity-table-row:has(.activity-open-week:focus-visible) {
   display: none;
 }
 
+.review-pending-matches {
+  background: var(--tint-warning-bg);
+  border: 1px solid var(--tint-warning-border);
+  border-radius: var(--radius-md);
+  color: var(--text-primary);
+  display: grid;
+  gap: 6px;
+  margin-bottom: 14px;
+  padding: 12px 14px;
+}
+
+.review-pending-matches-heading {
+  align-items: center;
+  color: var(--tint-warning-text);
+  display: flex;
+  gap: 8px;
+}
+
+.review-pending-matches p {
+  color: var(--text-secondary);
+  font-size: 0.8rem;
+  margin: 0;
+}
+
+.review-pending-matches ul {
+  display: grid;
+  gap: 6px;
+  list-style: none;
+  margin: 4px 0 0;
+  padding: 0;
+}
+
+.review-pending-matches li {
+  align-items: center;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  display: flex;
+  gap: 12px;
+  justify-content: space-between;
+  padding: 8px 10px;
+}
+
+.review-pending-matches li > span {
+  display: grid;
+  min-width: 0;
+}
+
+.review-pending-matches li strong {
+  font-size: 0.86rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.review-pending-matches li small {
+  color: var(--text-secondary);
+  font-size: 0.74rem;
+}
+
+.review-pending-matches li button {
+  background: var(--bg-surface);
+  border: 1px solid var(--border-strong);
+  border-radius: 999px;
+  color: var(--text-primary);
+  cursor: pointer;
+  flex-shrink: 0;
+  font: inherit;
+  font-size: 0.78rem;
+  font-weight: 650;
+  min-height: 30px;
+  padding: 0 12px;
+}
+
+.review-pending-matches li button:hover {
+  background: var(--bg-muted);
+}
+
+.review-pending-matches li button:focus-visible {
+  box-shadow: var(--focus-ring);
+  outline: 0;
+}
+
+.plan-week-save-error {
+  align-items: flex-start;
+  background: var(--tint-danger-bg);
+  border: 1px solid var(--tint-danger-border);
+  border-radius: var(--radius-md);
+  color: var(--tint-danger-text);
+  display: flex;
+  gap: 10px;
+  margin: 12px 22px 0;
+  padding: 10px 12px;
+}
+
+.plan-week-save-error svg {
+  flex-shrink: 0;
+  margin-top: 1px;
+}
+
+.plan-week-save-error strong,
+.plan-week-save-error span {
+  display: block;
+}
+
+.plan-week-save-error strong {
+  font-size: 0.88rem;
+}
+
+.plan-week-save-error span {
+  font-size: 0.8rem;
+  margin-top: 2px;
+}
+
 .plan-week-live-total {
   display: grid;
   gap: 3px;
@@ -10231,6 +10273,10 @@ article.activity-table-row:has(.activity-open-week:focus-visible) {
 
   .plan-week-live-total {
     padding: 10px 14px 0;
+  }
+
+  .plan-week-save-error {
+    margin: 10px 14px 0;
   }
 
   .session-picker-panel {
