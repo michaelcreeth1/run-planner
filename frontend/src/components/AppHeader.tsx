@@ -28,6 +28,8 @@ export function AppHeader({
   const [isAccountMenuOpen, setIsAccountMenuOpen] = useState(false);
   const accountMenuRef = useRef<HTMLDivElement | null>(null);
   const accountName = user?.displayName ?? user?.username ?? "Account";
+  // With several athletes on one account, keep the one being planned for visible before every save.
+  const showsProfileName = profiles.length > 1 && Boolean(activeProfile?.displayName);
 
   useEffect(() => {
     if (!isAccountMenuOpen) {
@@ -71,14 +73,15 @@ export function AppHeader({
         <div className="account-menu" ref={accountMenuRef}>
           <button
             type="button"
-            className="account-menu-trigger"
-            title={accountName}
-            aria-label="Open account menu"
+            className={`account-menu-trigger${showsProfileName ? " account-menu-trigger--with-profile" : ""}`}
+            title={showsProfileName ? `${accountName} · ${activeProfile?.displayName}` : accountName}
+            aria-label={showsProfileName ? `Open account menu, profile ${activeProfile?.displayName}` : "Open account menu"}
             aria-haspopup="menu"
             aria-expanded={isAccountMenuOpen}
             onClick={() => setIsAccountMenuOpen((current) => !current)}
           >
-            <span>{accountInitials(accountName)}</span>
+            <span className="account-menu-initials">{accountInitials(accountName)}</span>
+            {showsProfileName ? <span className="account-menu-profile-name">{activeProfile?.displayName}</span> : null}
           </button>
           {isAccountMenuOpen ? (
             <div className="account-menu-panel" role="menu">

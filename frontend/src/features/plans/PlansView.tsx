@@ -126,9 +126,9 @@ export function PlansView({
     ? goalRaces.find((goalRace) => goalRace.id === planEditor.goalRaceId) ?? null
     : null;
   const hasActiveEditor = Boolean(planEditor);
+  // An untouched new-plan form has nothing to lose, so it closes without a discard prompt.
   const hasUnsavedPlanChanges = Boolean(
-    planEditor &&
-      (planEditor.mode === "create" || serializePlanEditor(planEditor) !== planEditorBaseline)
+    planEditor && serializePlanEditor(planEditor) !== planEditorBaseline
   );
   const today = toDateInputValue(new Date());
 
@@ -353,7 +353,7 @@ export function PlansView({
                 role="status"
                 aria-live="polite"
               >
-                {hasUnsavedPlanChanges ? "Unsaved changes" : "No unsaved changes"}
+                {hasUnsavedPlanChanges ? "Unsaved changes" : planEditor.mode === "create" ? "Not created yet" : "No unsaved changes"}
               </span>
               <div className="plan-form-action-buttons" role="group" aria-label="Plan editor actions">
                 {planEditor.mode === "edit" && planEditor.id ? (
@@ -553,8 +553,8 @@ export function PlansView({
 
       {plans.length === 0 && !hasActiveEditor ? (
         <Placeholder
-          title="Plan"
-          detail="Create a training plan to bring weekly mileage and phase context into the Week tab."
+          title="No training plan yet"
+          detail="A plan sets weekly mileage targets and training phases, and shows them on each week."
           icon={<CalendarDays size={22} />}
         />
       ) : null}

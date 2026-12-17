@@ -678,6 +678,9 @@ function WorkoutDetailDialog({
   const dialogRef = useRef<HTMLElement | null>(null);
   useModalDialog({ dialogRef, onDismiss: onClose });
   const blocks = workout.prescription?.blocks ?? [];
+  // A single plain step only restates the headline distance or time, so the section adds nothing.
+  const showsStructure = blocks.length > 1 || blocks.some((block) =>
+    block.kind === "repeat" || Boolean(block.primaryTarget?.guidance || block.notes.trim()));
 
   return (
     <div className="editor-backdrop">
@@ -710,13 +713,13 @@ function WorkoutDetailDialog({
               <p>{workout.purpose}</p>
             </section>
           ) : null}
-          <section>
-            <h3>Instructions</h3>
-            <p className="workout-detail-instructions">
-              {workout.instructions || "No additional instructions for this session."}
-            </p>
-          </section>
-          {blocks.length ? (
+          {workout.instructions.trim() ? (
+            <section>
+              <h3>Instructions</h3>
+              <p className="workout-detail-instructions">{workout.instructions}</p>
+            </section>
+          ) : null}
+          {showsStructure ? (
             <section>
               <h3>Workout structure</h3>
               <ol className="workout-detail-blocks">
@@ -725,6 +728,9 @@ function WorkoutDetailDialog({
                 ))}
               </ol>
             </section>
+          ) : null}
+          {!workout.purpose && !workout.instructions.trim() && !showsStructure && !session && !readOnly ? (
+            <p className="workout-detail-empty">No instructions or structure yet. Use Edit to add them.</p>
           ) : null}
           {session ? (
             <section>
@@ -906,7 +912,7 @@ function WeekSchedule({
                   onClick={() => onMoveWorkout(movingWorkout, dateValue)}
                 >
                   {isMoveOrigin ? (
-                    <span>Current day</span>
+                    <span>Moving from this day</span>
                   ) : (
                     <>
                       <ArrowRight aria-hidden="true" size={14} />

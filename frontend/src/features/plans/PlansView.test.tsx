@@ -746,7 +746,7 @@ describe("PlansView", () => {
     expect(screen.queryByRole("button", { name: "Save changes" })).not.toBeInTheDocument();
   });
 
-  it("warns before unloading an unsaved plan draft", async () => {
+  it("warns before unloading an edited plan draft, not an untouched one", async () => {
     const user = userEvent.setup();
     server.use(
       http.get(apiUrl("/api/plans"), () => HttpResponse.json([])),
@@ -755,6 +755,13 @@ describe("PlansView", () => {
     renderPlansView();
 
     await user.click(await screen.findByRole("button", { name: "Create training plan" }));
+    expect(screen.getByText("Not created yet")).toBeVisible();
+    const untouched = new Event("beforeunload", { cancelable: true });
+    expect(window.dispatchEvent(untouched)).toBe(true);
+
+    const nameInput = screen.getByDisplayValue("New training plan");
+    await user.clear(nameInput);
+    await user.type(nameInput, "Spring build");
 
     const beforeUnload = new Event("beforeunload", { cancelable: true });
     expect(window.dispatchEvent(beforeUnload)).toBe(false);

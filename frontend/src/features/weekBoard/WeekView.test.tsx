@@ -111,7 +111,8 @@ describe("WeekView workout completion", () => {
     expect(schedule.getAllByText("30 min")).toHaveLength(2);
     await user.click(schedule.getByRole("button", { name: `View ${remaining.title}` }));
     const details = within(screen.getByRole("dialog", { name: `${remaining.title} workout details` }));
-    expect(details.getByText("No additional instructions for this session.")).toBeVisible();
+    expect(details.getByText("General strength")).toBeVisible();
+    expect(details.queryByRole("heading", { name: "Instructions" })).not.toBeInTheDocument();
     expect(details.getByRole("button", { name: "Close workout details" })).toHaveClass("icon-button");
     expect(details.getByRole("button", { name: "Close" })).toHaveClass("ghost-button");
     expect(details.getByRole("button", { name: "Edit" })).toHaveClass("primary-button");

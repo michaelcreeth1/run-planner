@@ -809,7 +809,7 @@ describe("App profile request scope", () => {
     await waitFor(() => {
       expect(started).toEqual(new Set(["weeks", "analytics", "timeline", "status", "activities"]));
     });
-    await user.click(await screen.findByRole("button", { name: "Open account menu" }));
+    await user.click(await screen.findByRole("button", { name: /^Open account menu/ }));
     await user.selectOptions(screen.getByLabelText("Profile"), "profile-2");
 
     await waitFor(() => {
@@ -851,11 +851,12 @@ describe("App profile request scope", () => {
     expect(raceForm).not.toBeNull();
     await user.type(within(raceForm!).getByLabelText("Name"), "Profile one race draft");
 
-    await user.click(screen.getByRole("button", { name: "Open account menu" }));
+    await user.click(screen.getByRole("button", { name: /^Open account menu/ }));
     await user.selectOptions(screen.getByLabelText("Profile"), "profile-2");
 
     await waitFor(() => {
       expect(screen.getByLabelText("Profile")).toHaveValue("profile-2");
+      expect(screen.getByRole("button", { name: /^Open account menu/ })).toHaveTextContent("Trail runner");
       expect(screen.queryByDisplayValue("Profile one plan draft")).not.toBeInTheDocument();
       expect(screen.queryByDisplayValue("Profile one race draft")).not.toBeInTheDocument();
     });
@@ -897,7 +898,7 @@ describe("App profile request scope", () => {
     render(<App />);
 
     await waitFor(() => expect(activityStarted).toBe(true));
-    await user.click(await screen.findByRole("button", { name: "Open account menu" }));
+    await user.click(await screen.findByRole("button", { name: /^Open account menu/ }));
     await user.click(screen.getByRole("menuitem", { name: "Log out" }));
 
     expect(await screen.findByRole("heading", { name: "Sign in" })).toBeVisible();

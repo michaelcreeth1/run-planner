@@ -79,7 +79,7 @@ export function SessionPicker({ date, disabled = false, id, onQuickSession, onSe
       {loading ? <p role="status">Loading saved workouts…</p> : error ? (
         <div className="session-picker-error" role="alert"><AlertCircle size={16} /><span>{error}</span><button disabled={disabled} type="button" onClick={() => setAttempt((value) => value + 1)}>Retry</button></div>
       ) : !visibleTemplates.length ? (
-        <p>{query ? "No saved workouts match your search." : emptyMessage}</p>
+        <p className="session-picker-empty">{query ? "No saved workouts match your search." : emptyMessage}</p>
       ) : (
         <div className="workout-library-picker__list">
           {visibleTemplates.map((template) => {

@@ -187,7 +187,7 @@ function MileageLineChart({
           onClick={() => latestActual && onSelectWeek(latestActual.weekStartDate)}
         >
           <span>{latestActual?.weekState === "current" ? "This week" : "Latest completed week"}</span>
-          <strong>{latestActual ? formatMileageProgress(latestActual.actualMileage, latestActual.targetMileage) : "-"}</strong>
+          <strong>{latestActual ? formatMileageProgress(latestActual.actualMileage, latestActual.targetMileage) : "—"}</strong>
         </button>
         <button
           type="button"
@@ -195,7 +195,7 @@ function MileageLineChart({
           onClick={() => nextPlanned && onSelectWeek(nextPlanned.weekStartDate)}
         >
           <span>{nextPlanned?.weekStartDate === anchorWeekStartDate ? "This week's projected finish" : "Next week's projected finish"}</span>
-          <strong>{nextPlanned ? `${formatNumber(projectedFinish(nextPlanned))} mi` : "-"}</strong>
+          <strong>{nextPlanned ? `${formatNumber(projectedFinish(nextPlanned))} mi` : "—"}</strong>
         </button>
         <button
           type="button"
@@ -203,11 +203,13 @@ function MileageLineChart({
           onClick={() => nextTarget && onSelectWeek(nextTarget.weekStartDate)}
         >
           <span>{nextTarget?.weekStartDate === anchorWeekStartDate ? "This week target" : "Next target"}</span>
-          <strong>{nextTarget ? `${formatNumber(nextTarget.targetMileage ?? 0)} mi` : "-"}</strong>
+          <strong className={nextTarget ? undefined : "mileage-summary-empty"}>
+            {nextTarget ? `${formatNumber(nextTarget.targetMileage ?? 0)} mi` : "None set"}
+          </strong>
         </button>
         <div>
           <span>4-week baseline</span>
-          <strong>{baselineMileage !== null ? `${formatNumber(baselineMileage)} mi` : "-"}</strong>
+          <strong>{baselineMileage !== null ? `${formatNumber(baselineMileage)} mi` : "—"}</strong>
         </div>
       </div>
 
@@ -257,7 +259,7 @@ function MileageLineChart({
         </svg>
         {interactivePoints.map((point) => (
           <button
-            aria-label={`Open ${point.kind === "actual-to-date" ? "completed" : point.kind === "planned" ? "projected finish" : point.kind} mileage of ${formatNumber(point.mileage)} miles for week of ${formatShortDate(point.weekStartDate)}`}
+            aria-label={`Open ${pointKindLabel(point.kind, point.weekStartDate === anchorWeekStartDate)} mileage of ${formatNumber(point.mileage)} miles for week of ${formatShortDate(point.weekStartDate)}`}
             className={`mileage-point-control mileage-point-control--${point.kind}`}
             key={`${point.kind}-${point.weekStartDate}`}
             onClick={() => onSelectWeek(point.weekStartDate)}
@@ -270,12 +272,18 @@ function MileageLineChart({
       <div className="mileage-chart-legend" aria-label="Mileage chart legend">
         <span><i className="actual" /> Actual</span>
         <span><i className="actual-to-date" /> Completed this week</span>
-        <span><i className="planned" /> Projected finish</span>
-        <span><i className="target" /> Plan target</span>
-        <span><i className="baseline" /> Baseline</span>
+        <span><i className="planned" /> Projected &amp; planned</span>
+        {targetPoints.length ? <span><i className="target" /> Plan target</span> : null}
+        {baselineMileage !== null ? <span><i className="baseline" /> Baseline</span> : null}
       </div>
     </div>
   );
+}
+
+function pointKindLabel(kind: "actual" | "actual-to-date" | "planned" | "target", isCurrentWeek: boolean) {
+  if (kind === "actual-to-date") return "completed";
+  if (kind === "planned") return isCurrentWeek ? "projected finish" : "planned";
+  return kind;
 }
 
 function projectedFinish(week: AnalyticsWeekSummary) {
@@ -291,7 +299,7 @@ function ChartPoint({
 }) {
   return (
     <g>
-      <circle className={`mileage-point mileage-point--${kind}`} cx={point.x} cy={point.y} r="4" />
+      <circle className={`mileage-point mileage-point--${kind}`} cx={point.x} cy={point.y} r={kind === "actual" ? 5 : 4} />
     </g>
   );
 }
