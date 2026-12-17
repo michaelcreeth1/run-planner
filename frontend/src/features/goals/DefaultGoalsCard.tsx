@@ -164,8 +164,9 @@ export function DefaultGoalsCard({
             emptyHint="No goals yet. Add a weekly target or limit, like rest days or a mileage cap."
             metrics={metrics}
             onDraftsChange={(next) => { setDrafts(next); setMessage(null); setError(null); }}
-            scopeImpact={(draft) => overrideDescription?.(draft) ?? "Affects every week unless a plan or phase rule overrides it."}
-            persistenceHint="Saved when you save goals. Cancel changes restores all baseline goals."
+            // The card intro already explains scope and saving; rows only call out plan overrides.
+            scopeImpact={(draft) => overrideDescription?.(draft) ?? null}
+            persistenceHint=""
           />
           <footer className="default-goals-footer" aria-live="polite">
             {hasChanges ? <div className="goal-save-actions">

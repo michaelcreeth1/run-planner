@@ -83,7 +83,8 @@ describe("DefaultGoalsCard", () => {
 
     const metric = await screen.findByLabelText("Metric");
     expect(metric).toHaveValue("rest_day_count");
-    expect(screen.getByText("Affects every week unless a plan or phase rule overrides it.")).toBeVisible();
+    expect(screen.getByText(/^Affects every week unless a plan or phase rule overrides it\./)).toBeVisible();
+    expect(screen.queryByText(/Saved when you save goals/)).not.toBeInTheDocument();
     await waitFor(() => expect(metric).toHaveFocus());
   });
 

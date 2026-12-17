@@ -1,4 +1,8 @@
+import { useQueryClient } from "@tanstack/react-query";
 import { Route, Target } from "lucide-react";
+import { useEffect, useRef } from "react";
+import { useProfileId } from "../../lib/profileContext";
+import { queryKeys } from "../../lib/queries";
 import type { PlanningSection } from "../../lib/navigation";
 import type { GoalEditRequest } from "../goals/GoalListEditor";
 import { GoalsView } from "../goals/GoalsView";
@@ -9,6 +13,8 @@ export type RuleEditRequest = GoalEditRequest & {
 };
 
 export function PlanningWorkspace({
+  dataRevision = 0,
+  isActive = true,
   editRequest = null,
   onChangeSection,
   onPlanApplied,
@@ -18,6 +24,8 @@ export function PlanningWorkspace({
   selectedPlanId,
   writesBlocked
 }: {
+  dataRevision?: number;
+  isActive?: boolean;
   editRequest?: RuleEditRequest | null;
   onChangeSection: (section: PlanningSection) => void;
   onPlanApplied: () => void;
@@ -27,6 +35,20 @@ export function PlanningWorkspace({
   selectedPlanId: string | null;
   writesBlocked: boolean;
 }) {
+  const profileId = useProfileId();
+  const queryClient = useQueryClient();
+  const seenRevisionRef = useRef(dataRevision);
+
+  // Week saves change plan summaries (next unplanned week, mileage); refresh them when the plan is next shown.
+  useEffect(() => {
+    if (!isActive || !profileId || seenRevisionRef.current === dataRevision) {
+      return;
+    }
+    seenRevisionRef.current = dataRevision;
+    void queryClient.invalidateQueries({ queryKey: queryKeys.plans(profileId) });
+    void queryClient.invalidateQueries({ queryKey: [...queryKeys.profile(profileId), "plan"] });
+  }, [dataRevision, isActive, profileId, queryClient]);
+
   return (
     <section className="workspace-view" aria-label="Planning workspace">
       <nav className="workspace-tabs" aria-label="Planning sections">
@@ -62,6 +84,8 @@ export function PlanningWorkspace({
       </div>
       <div hidden={section !== "goals"}>
         <GoalsView
+          dataRevision={dataRevision}
+          isActive={isActive && section === "goals"}
           editRequest={editRequest?.destination === "baseline" ? editRequest : null}
           writesBlocked={writesBlocked}
           onSelectWeek={onSelectWeek}

@@ -98,12 +98,17 @@ const QUALITY_NAME_PATTERN = /tempo|threshold|interval|hill|race|workout|reps|re
 // what is planned. Null means there is nothing to evaluate yet.
 export type EvaluationBasis = "planned" | "actual";
 
+export const BUILT_IN_CHECK_LABEL = "Built-in check";
+
 export function buildPlanRules({
   defaultGoals,
-  plan
+  plan,
+  fallbackToBuiltInLimits = false
 }: {
   defaultGoals: RecurringGoal[];
   plan: TrainingPlan | null;
+  /** Use standard limits for checks with no saved goal; only while saved goals are still unknown. */
+  fallbackToBuiltInLimits?: boolean;
 }): PlanRule[] {
   const planGoals = plan?.recurringGoals ?? [];
   const phaseGoals = planGoals.filter((goal) => goal.mesocyclePhase);
@@ -132,7 +137,9 @@ export function buildPlanRules({
     return { origin: "baseline" as const, originLabel: "Training preference" };
   };
 
-  const rules: PlanRule[] = [
+  // Saved goals are authoritative: profiles start with seeded defaults, so a missing goal was removed on purpose.
+  const includesCheck = (goal: RecurringGoal | null) => fallbackToBuiltInLimits || goal !== null;
+  const builtInRules: PlanRule[] = [
     {
       id: "rest-days",
       kind: "rest_days",
@@ -175,9 +182,15 @@ export function buildPlanRules({
       metricKey: "longest_run_distance",
       threshold: null,
       origin: plan ? "plan" : "baseline",
-      originLabel: plan ? `${plan.name} plan` : "Training preference"
+      originLabel: BUILT_IN_CHECK_LABEL
     }
   ];
+  const rules = builtInRules.filter((rule) =>
+    rule.id === "rest-days" ? includesCheck(restGoal)
+      : rule.id === "hard-days" ? includesCheck(hardGoal)
+        : rule.id === "long-run-percent" ? includesCheck(longRunPercentGoal)
+          : true
+  );
 
   phaseGoals.forEach((goal) => {
     const phaseRule = planRuleForPhaseGoal(goal);
@@ -596,6 +609,20 @@ function planRuleForPhaseGoal(goal: RecurringGoal): PlanRule | null {
 }
 
 function recurringGoalMetric(goal: RecurringGoal): WeekGoalMetric | null {
+  return inferGoalMetric(goal);
+}
+
+type MetricShape = {
+  metricKey?: WeekGoalMetric | null;
+  category: WeekGoalCategory;
+  unit: string;
+};
+
+/**
+ * The metric a goal measures. Legacy goals saved without a metric key are identified by shape,
+ * so a long-run distance target is never mistaken for the long-run share limit.
+ */
+export function inferGoalMetric(goal: MetricShape): WeekGoalMetric | null {
   if (goal.metricKey) {
     return goal.metricKey;
   }
@@ -608,7 +635,14 @@ function recurringGoalMetric(goal: RecurringGoal): WeekGoalMetric | null {
   if (goal.category === "long_run" && goal.unit === "percent") {
     return "long_run_share";
   }
+  if (goal.category === "long_run" && ["mi", "km"].includes(goal.unit)) {
+    return "longest_run_distance";
+  }
   return null;
+}
+
+export function goalMeasuresRule(goal: MetricShape, rule: Pick<PlanRule, "metricKey">) {
+  return rule.metricKey !== null && inferGoalMetric(goal) === rule.metricKey;
 }
 
 function phaseName(phase: MesocyclePhase) {
@@ -633,7 +667,7 @@ function findOverrideGoal(rule: PlanRule, week: TrainingWeek): WeekGoal | null {
   return (
     week.goals.find(
       (goal) =>
-        (goal.metricKey === rule.metricKey || (!goal.metricKey && goal.category === rule.category)) &&
+        goalMeasuresRule(goal, rule) &&
         (goal.status === "waived" || !goal.isEnabled)
     ) ?? null
   );
@@ -646,7 +680,7 @@ function effectiveThreshold(rule: PlanRule, week: TrainingWeek): { threshold: nu
     (goal) =>
       goal.isEnabled &&
       goal.source === "manual" &&
-      (goal.metricKey === rule.metricKey || (!goal.metricKey && goal.category === rule.category)) &&
+      goalMeasuresRule(goal, rule) &&
       goal.evaluationMode === (rule.kind === "rest_days" ? "at_least" : "at_most") &&
       (rule.kind !== "long_run_percent" || goal.unit === "percent")
   );

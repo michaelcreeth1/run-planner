@@ -1,11 +1,12 @@
 import { ChevronLeft, ChevronRight, Grid3x3 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
+import type { KeyboardEvent as ReactKeyboardEvent } from "react";
 import { fetchJson } from "../../lib/api";
 import { addDays, parseDate, startOfWeek, todayDateString } from "../../lib/dates";
 import { formatCompactWeekRange } from "../../lib/formatters";
 import type { PlanWeekSummary, TrainingWeek } from "../../types/domain";
 import type { PlanRule, RuleEvaluation, RuleStatus } from "./ruleEvaluation";
-import { buildPlanRules, evaluateRulesForWeek, ruleStatusLabels, summarizeRuleMatrix } from "./ruleEvaluation";
+import { buildPlanRules, evaluateRulesForWeek, inferGoalMetric, ruleStatusLabels, summarizeRuleMatrix } from "./ruleEvaluation";
 import { useRuleContext } from "./useRuleContext";
 
 const legendStatuses: RuleStatus[] = ["pass", "warning", "fail", "pending", "override"];
@@ -35,7 +36,15 @@ type CellTooltip = {
   top: number;
 };
 
-export function GoalImpactSection({ onSelectWeek }: { onSelectWeek: (weekStartDate: string) => void }) {
+export function GoalImpactSection({
+  dataRevision = 0,
+  isActive = true,
+  onSelectWeek
+}: {
+  dataRevision?: number;
+  isActive?: boolean;
+  onSelectWeek: (weekStartDate: string) => void;
+}) {
   const { plan, defaultGoals, isLoading: contextLoading, error: contextError } = useRuleContext();
   const [historyWeeks, setHistoryWeeks] = useState(DEFAULT_HISTORY_WEEKS);
   const [weeks, setWeeks] = useState<Record<string, TrainingWeek>>({});
@@ -48,6 +57,9 @@ export function GoalImpactSection({ onSelectWeek }: { onSelectWeek: (weekStartDa
   const [focusedWeek, setFocusedWeek] = useState(() => startOfWeek(new Date()));
   const [centerRequest, setCenterRequest] = useState(0);
   const requestedStartsRef = useRef(new Set<string>());
+  const loadedRevisionRef = useRef(dataRevision);
+  const [reloadToken, setReloadToken] = useState(0);
+  const [activeCellKey, setActiveCellKey] = useState<string | null>(null);
   const currentWeekStart = useMemo(() => startOfWeek(new Date()), []);
 
   const weekStarts = useMemo(() => {
@@ -62,6 +74,16 @@ export function GoalImpactSection({ onSelectWeek }: { onSelectWeek: (weekStartDa
       : Array.from({ length: FUTURE_WEEKS_WITHOUT_PLAN + 1 }, (_, index) => addDays(anchor, 7 * index));
     return Array.from(new Set([...history, ...forward, currentWeekStart])).sort();
   }, [contextLoading, plan, currentWeekStart, historyWeeks]);
+
+  // Saved weeks changed elsewhere: reload them the next time the matrix is on screen, keeping the old cells until then.
+  useEffect(() => {
+    if (!isActive || loadedRevisionRef.current === dataRevision) {
+      return;
+    }
+    loadedRevisionRef.current = dataRevision;
+    requestedStartsRef.current.clear();
+    setReloadToken((current) => current + 1);
+  }, [dataRevision, isActive]);
 
   useEffect(() => {
     const missing = weekStarts.filter((start) => !requestedStartsRef.current.has(start));
@@ -81,9 +103,24 @@ export function GoalImpactSection({ onSelectWeek }: { onSelectWeek: (weekStartDa
         missing.forEach((start) => requestedStartsRef.current.delete(start));
         setWeeksError(error instanceof Error ? error.message : "Could not load the timeframe's weeks.");
       });
-  }, [weekStarts]);
+  }, [weekStarts, reloadToken]);
 
   const rules = useMemo(() => buildPlanRules({ defaultGoals, plan }), [defaultGoals, plan]);
+  // Saved goals the matrix has no row for, so each one is still accounted for on this page.
+  const unchartedGoalLabels = useMemo(() => {
+    const chartedMetrics = new Set(
+      rules
+        .filter((rule) => rule.kind !== "long_run_scheduled" && rule.kind !== "down_week_rhythm")
+        .map((rule) => rule.metricKey)
+    );
+    const activeGoals = [...(plan?.recurringGoals.filter((goal) => !goal.mesocyclePhase) ?? []), ...defaultGoals];
+    return Array.from(new Set(
+      activeGoals
+        .filter((goal) => !chartedMetrics.has(inferGoalMetric(goal)))
+        .map((goal) => goal.label.trim())
+        .filter(Boolean)
+    ));
+  }, [defaultGoals, plan, rules]);
   const allLoaded = weekStarts.length > 0 && weekStarts.every((start) => weeks[start]);
 
   const matrix = useMemo(() => {
@@ -152,6 +189,49 @@ export function GoalImpactSection({ onSelectWeek }: { onSelectWeek: (weekStartDa
     return affected.size > 0 ? affected : null;
   }, [matrix, selectedRuleId]);
 
+  // The grid is one tab stop; arrows move between cells. Until a cell is visited, the focused week's first check holds it.
+  const tabbableCellKey = useMemo(() => {
+    if (!matrix) return null;
+    const hasCell = (key: string | null) => Boolean(key && matrix.columns.some((column) =>
+      column.evaluations.some((evaluation) => cellKey(evaluation.ruleId, column.weekStart) === key)));
+    if (hasCell(activeCellKey)) return activeCellKey;
+    const column = matrix.columns.find((candidate) => candidate.weekStart === focusedWeek) ?? matrix.columns[0];
+    const evaluation = rules.map((rule) => column?.evaluations.find((candidate) => candidate.ruleId === rule.id)).find(Boolean);
+    return column && evaluation ? cellKey(evaluation.ruleId, column.weekStart) : null;
+  }, [matrix, activeCellKey, focusedWeek, rules]);
+
+  function handleGridKeyDown(event: ReactKeyboardEvent<HTMLDivElement>) {
+    const cell = event.target as HTMLElement;
+    const row = Number(cell.dataset.row);
+    const col = Number(cell.dataset.col);
+    if (cell.dataset.row === undefined || !matrix) return;
+    const lastCol = matrix.columns.length - 1;
+    const moves: Record<string, [number, number, number, number]> = {
+      ArrowRight: [row, col + 1, 0, 1],
+      ArrowLeft: [row, col - 1, 0, -1],
+      ArrowDown: [row + 1, col, 1, 0],
+      ArrowUp: [row - 1, col, -1, 0],
+      Home: [row, 0, 0, 1],
+      End: [row, lastCol, 0, -1]
+    };
+    const move = moves[event.key];
+    if (!move) return;
+    event.preventDefault();
+    let [nextRow, nextCol] = move;
+    const [, , rowStep, colStep] = move;
+    // Skip cells where a check does not apply (they are not focusable).
+    while (nextRow >= 0 && nextRow < rules.length && nextCol >= 0 && nextCol <= lastCol) {
+      const target = event.currentTarget.querySelector<HTMLElement>(`[data-row="${nextRow}"][data-col="${nextCol}"]`);
+      if (target) {
+        target.focus();
+        target.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+        return;
+      }
+      nextRow += rowStep;
+      nextCol += colStep;
+    }
+  }
+
   const error = contextError ?? weeksError;
   const isLoading = contextLoading || (!allLoaded && !error);
 
@@ -211,6 +291,7 @@ export function GoalImpactSection({ onSelectWeek }: { onSelectWeek: (weekStartDa
               className="goal-impact-grid"
               role="grid"
               aria-label="Goal status per week"
+              onKeyDown={handleGridKeyDown}
               style={{ gridTemplateColumns: `minmax(172px, 208px) repeat(${matrix.columns.length}, minmax(20px, 1fr))`, minWidth: Math.max(540, 208 + matrix.columns.length * 24) }}
             >
               <span className="goal-impact-corner" role="columnheader" aria-label="Goal" />
@@ -257,9 +338,12 @@ export function GoalImpactSection({ onSelectWeek }: { onSelectWeek: (weekStartDa
                 );
               })}
 
-              {rules.map((rule) => (
+              {rules.map((rule, ruleIndex) => (
                 <RuleRow
                   key={rule.id}
+                  rowIndex={ruleIndex}
+                  tabbableCellKey={tabbableCellKey}
+                  onActivateCell={setActiveCellKey}
                   affectedWeekStarts={affectedWeekStarts}
                   columns={matrix.columns}
                   isSelected={selectedRuleId === rule.id}
@@ -294,6 +378,11 @@ export function GoalImpactSection({ onSelectWeek }: { onSelectWeek: (weekStartDa
               Plan active
             </span>
           </footer>
+          {unchartedGoalLabels.length ? (
+            <p className="goal-impact-uncharted">
+              Checked on each week's page, not charted here: {unchartedGoalLabels.join(" · ")}
+            </p>
+          ) : null}
         </>
       ) : null}
 
@@ -311,8 +400,14 @@ function RuleRow({
   onSelectRule,
   onSelectCell,
   onShowTooltip,
-  rule
+  onActivateCell,
+  rowIndex,
+  rule,
+  tabbableCellKey
 }: {
+  onActivateCell: (key: string) => void;
+  rowIndex: number;
+  tabbableCellKey: string | null;
   affectedWeekStarts: Set<string> | null;
   columns: MatrixColumn[];
   isDimmed: boolean;
@@ -337,7 +432,7 @@ function RuleRow({
       >
         {rule.label}
       </button>
-      {columns.map((column) => {
+      {columns.map((column, columnIndex) => {
         const evaluation = column.evaluations.find((candidate) => candidate.ruleId === rule.id);
         if (!evaluation) {
           return <span key={column.weekStart} className="goal-impact-cell goal-impact-cell--not_applicable" />;
@@ -350,10 +445,16 @@ function RuleRow({
             key={column.weekStart}
             type="button"
             role="gridcell"
+            data-row={rowIndex}
+            data-col={columnIndex}
+            tabIndex={cellKey(rule.id, column.weekStart) === tabbableCellKey ? 0 : -1}
             className={`goal-impact-cell goal-impact-cell--${evaluation.status}${dimCell ? " goal-impact-cell--dimmed" : ""}`}
             aria-label={`${rule.label}, ${weekLabel}: ${ruleStatusLabels[evaluation.status]}. ${evaluation.reason}`}
             onMouseEnter={(event) => onShowTooltip(buildTooltip(evaluation, weekLabel, event.currentTarget))}
-            onFocus={(event) => onShowTooltip(buildTooltip(evaluation, weekLabel, event.currentTarget))}
+            onFocus={(event) => {
+              onActivateCell(cellKey(rule.id, column.weekStart));
+              onShowTooltip(buildTooltip(evaluation, weekLabel, event.currentTarget));
+            }}
             onMouseLeave={onHideTooltip}
             onBlur={onHideTooltip}
             onClick={() => { onHideTooltip(); onSelectCell({ evaluation, weekLabel, weekStart: column.weekStart }); }}
@@ -362,6 +463,10 @@ function RuleRow({
       })}
     </>
   );
+}
+
+function cellKey(ruleId: string, weekStart: string) {
+  return `${ruleId}|${weekStart}`;
 }
 
 function monthLabelFor(weekStart: string, previousWeekStart: string | null) {

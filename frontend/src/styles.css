@@ -5277,6 +5277,13 @@ button.goal-impact-cell:focus-visible {
   opacity: 0.25;
 }
 
+.goal-impact-uncharted {
+  color: var(--text-secondary);
+  font-size: 0.76rem;
+  line-height: 1.45;
+  margin: 8px 0 0;
+}
+
 .goal-impact-legend {
   align-items: center;
   color: var(--text-secondary);

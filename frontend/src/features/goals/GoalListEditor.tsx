@@ -271,7 +271,7 @@ export function GoalListEditor({
         <div className="goal-row-feedback" aria-live="polite">
           {validationError ? <small>{validationError}</small> : <span>{sentence}</span>}
           {impact ? <small className="goal-row-impact">{impact}</small> : null}
-          <small className="goal-row-impact">{persistenceHint}</small>
+          {persistenceHint ? <small className="goal-row-impact">{persistenceHint}</small> : null}
         </div>
         <div className="goal-row-editor-actions">
           <button

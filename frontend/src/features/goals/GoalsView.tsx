@@ -63,10 +63,14 @@ function formatRaceDateParts(dateString: string) {
 }
 
 export function GoalsView({
+  dataRevision = 0,
+  isActive = true,
   editRequest = null,
   writesBlocked,
   onSelectWeek
 }: {
+  dataRevision?: number;
+  isActive?: boolean;
   editRequest?: GoalEditRequest | null;
   writesBlocked: boolean;
   onSelectWeek: (weekStartDate: string) => void;
@@ -186,10 +190,6 @@ export function GoalsView({
           <p className="eyebrow">Training planning</p>
           <h1>Goals &amp; races</h1>
         </div>
-        <button type="button" className="primary-button" onClick={openCreateRace} disabled={writesBlocked}>
-          <Plus size={16} />
-          <span>Add race</span>
-        </button>
       </header>
 
       {raceForm ? (
@@ -319,7 +319,6 @@ export function GoalsView({
 
       {raceSuccess ? <div className="settings-note">{raceSuccess}</div> : null}
 
-      <GoalImpactSection key={profileId} onSelectWeek={onSelectWeek} />
       <div className="goals-layout">
         <DefaultGoalsCard
           editRequest={editRequest}
@@ -334,7 +333,7 @@ export function GoalsView({
             </div>
             <button type="button" className="ghost-button ghost-button--compact" onClick={openCreateRace} disabled={writesBlocked}>
               <Plus size={15} />
-              Add
+              Add race
             </button>
           </header>
           {racesError || racesQuery.error ? <div className="settings-note settings-note--danger">{racesError ?? "Could not load goal races."}</div> : null}
@@ -396,6 +395,8 @@ export function GoalsView({
           </details> : null}
         </section>
       </div>
+
+      <GoalImpactSection key={profileId} dataRevision={dataRevision} isActive={isActive} onSelectWeek={onSelectWeek} />
     </section>
   );
 }

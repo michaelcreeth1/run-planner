@@ -109,4 +109,31 @@ describe("compact goal heatmap", () => {
     expect(screen.getByRole("button", { name: "Current week" })).toBeVisible();
   });
 
+  it("keeps the grid to one tab stop and reloads saved weeks once it is back on screen", async () => {
+    let requests = 0;
+    vi.mocked(useRuleContext).mockReturnValue({ plan: null, defaultGoals: [], isLoading: false, error: null });
+    server.use(http.get(apiUrl("/api/weeks/:start"), ({ params }) => {
+      requests += 1;
+      const start = String(params.start);
+      return HttpResponse.json(makeWeek({ weekStartDate: start, weekEndDate: addDays(start, 6) }));
+    }));
+    const view = renderView(<GoalImpactSection dataRevision={0} isActive onSelectWeek={vi.fn()} />);
+    const grid = await screen.findByRole("grid", { name: "Goal status per week" });
+    const focusable = within(grid).getAllByRole("gridcell").filter((cell) => cell.tabIndex === 0);
+    expect(focusable).toHaveLength(1);
+    focusable[0].focus();
+    await userEvent.keyboard("{ArrowLeft}");
+    expect(document.activeElement).not.toBe(focusable[0]);
+    expect(document.activeElement).toHaveAttribute("role", "gridcell");
+    expect(within(grid).getAllByRole("gridcell").filter((cell) => cell.tabIndex === 0)).toEqual([document.activeElement]);
+    const initialRequests = requests;
+    expect(initialRequests).toBeGreaterThan(0);
+
+    view.rerender(<QueryClientProvider client={new QueryClient()}><ProfileProvider profileId="profile-1"><GoalImpactSection dataRevision={1} isActive={false} onSelectWeek={vi.fn()} /></ProfileProvider></QueryClientProvider>);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(requests).toBe(initialRequests);
+
+    view.rerender(<QueryClientProvider client={new QueryClient()}><ProfileProvider profileId="profile-1"><GoalImpactSection dataRevision={1} isActive onSelectWeek={vi.fn()} /></ProfileProvider></QueryClientProvider>);
+    await waitFor(() => expect(requests).toBe(initialRequests * 2));
+  });
 });

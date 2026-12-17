@@ -112,6 +112,8 @@ function AppShell() {
   const location = useLocation();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
+  const [planningDataRevision, setPlanningDataRevision] = useState(0);
+
   const fallbackWeekStart = startOfWeek(new Date());
   const route = useMemo(
     () => parseAppRoute(location.pathname, location.search, fallbackWeekStart),
@@ -227,7 +229,11 @@ function AppShell() {
     session?.authenticated ? session.activeAthleteAccountId : null
   );
   const sharedPlanRules = useMemo(
-    () => buildPlanRules({ defaultGoals: defaultGoalsQuery.data ?? [], plan: activePlan }),
+    () => buildPlanRules({
+      defaultGoals: defaultGoalsQuery.data ?? [],
+      plan: activePlan,
+      fallbackToBuiltInLimits: defaultGoalsQuery.data === undefined
+    }),
     [activePlan, defaultGoalsQuery.data]
   );
 
@@ -331,6 +337,8 @@ function AppShell() {
   }, [beginDataRequest]);
 
   const loadAnalyticsPlanning = useCallback(() => {
+    // Every schedule, match, sync or rule change ends here, so it also marks plan-level views stale.
+    setPlanningDataRevision((current) => current + 1);
     setAnalyticsLoading(true);
     const params = new URLSearchParams({
       lookbackWeeks: String(analyticsLookbackWeeks),
@@ -1633,6 +1641,8 @@ function AppShell() {
           ) : null}
           <div hidden={activeTab !== "plan"}>
             <PlanningWorkspace
+              dataRevision={planningDataRevision}
+              isActive={activeTab === "plan"}
               editRequest={ruleEditRequest}
               key={session.activeAthleteAccountId}
               onChangeSection={navigatePlanningSection}

@@ -365,7 +365,9 @@ describe("WeekView workout completion", () => {
     };
     server.use(
       http.get(new URL("/api/plans", window.location.origin).toString(), () => HttpResponse.json([])),
-      http.get(new URL("/api/default-goals", window.location.origin).toString(), () => HttpResponse.json([]))
+      http.get(new URL("/api/default-goals", window.location.origin).toString(), () => HttpResponse.json([
+        { id: "rest", trainingPlanId: null, athleteAccountId: "athlete-1", metricKey: "rest_day_count", category: "recovery", goalType: "guardrail", label: "At least 1 rest day", description: "", targetValue: 1, minAcceptable: 1, maxAcceptable: null, unit: "days", evaluationMode: "at_least", priority: "guardrail", notes: "", createdAt: "", updatedAt: "" }
+      ]))
     );
 
     render(
