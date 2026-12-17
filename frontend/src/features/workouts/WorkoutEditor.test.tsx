@@ -226,9 +226,51 @@ describe("WorkoutEditor", () => {
     );
 
     expect(screen.getByLabelText("Strava match")).toHaveValue(workout.id);
-    expect(screen.getByText(/even when it was already selected/i)).toBeVisible();
+    expect(screen.getByText(/even if it was already selected/i)).toBeVisible();
+    expect(screen.getByText("Wed, Jul 15 · 5 mi")).toBeVisible();
     await user.click(screen.getByRole("button", { name: "Save match" }));
 
+    expect(onSave).toHaveBeenCalledWith(workout.id);
+  });
+
+  it("marks workouts that already have a recording and names the combine before saving", async () => {
+    const user = userEvent.setup();
+    const onSave = vi.fn();
+    const workout = { id: "wed-easy", plannedDate: "2026-07-15", title: "Morning Easy", sport: "run" } as Workout;
+    const base = {
+      athleteAccountId: "athlete-1", sport: "run", manualDistanceMeters: null, manualDurationSeconds: null,
+      prescriptionRevisionId: null, matchProvenance: "user_confirmed", intensityCategory: "easy",
+      evidence: "activity_summary", assessmentNote: "", evidenceChanged: false, version: 1, totalDurationSeconds: 1800
+    } as const;
+    const wednesday = { ...base, id: "wed", occurredAt: "2026-07-15T06:00:00", recordings: [], plannedWorkoutId: workout.id, association: "associated", outcome: "as_planned", totalDistanceMeters: 5 * 1609.344 } as PerformedSession;
+    const thursday = { ...base, id: "thu", occurredAt: "2026-07-16T06:00:00", recordings: [], plannedWorkoutId: null, association: "unmatched", outcome: "unplanned", totalDistanceMeters: 3 * 1609.344 } as PerformedSession;
+
+    function Harness() {
+      const [plannedWorkoutId, setPlannedWorkoutId] = useState("");
+      return (
+        <WorkoutEditor
+          editor={defaultForm("2026-07-16")}
+          error={null}
+          isSaving={false}
+          stravaMatch={{ session: thursday, plannedWorkoutId }}
+          stravaMatchOnly
+          workouts={[workout]}
+          matchedSessionsByWorkout={{ [workout.id]: wednesday }}
+          setEditor={vi.fn()}
+          setStravaMatch={setPlannedWorkoutId}
+          onSaveStravaMatch={onSave}
+          onClose={vi.fn()}
+          onSubmit={(event) => event.preventDefault()}
+        />
+      );
+    }
+    render(<Harness />);
+
+    expect(screen.getByRole("option", { name: /Morning Easy — has a 5 mi recording/ })).toBeInTheDocument();
+    await user.selectOptions(screen.getByLabelText("Strava match"), workout.id);
+
+    expect(screen.getByRole("note")).toHaveTextContent("one 8 mi session on Wed, Jul 15");
+    await user.click(screen.getByRole("button", { name: "Combine runs" }));
     expect(onSave).toHaveBeenCalledWith(workout.id);
   });
 

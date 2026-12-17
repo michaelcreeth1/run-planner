@@ -2,7 +2,7 @@ import { ArrowDown, ArrowUp, Check, ChevronDown, ChevronUp, Copy, Library, Plus,
 import { useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { useModalDialog } from "../../hooks/useModalDialog";
-import { formatShortDate, formatWeekday } from "../../lib/formatters";
+import { formatNumber, formatShortDate, formatWeekday } from "../../lib/formatters";
 import type { PerformedSession, PrescriptionBlock, PrescriptionStep, TrainingPaceEstimate, Workout, WorkoutForm } from "../../types/domain";
 import { sessionTypeForWorkout, sessionTypeGroups, sessionTypes } from "../../lib/options";
 import { isStructuredPrescription, prescriptionTotals } from "../../lib/prescriptions";
@@ -16,6 +16,7 @@ export function WorkoutEditor({
   stravaMatch = null,
   stravaMatchOnly = false,
   workouts = [],
+  matchedSessionsByWorkout = {},
   mode = "scheduled",
   trainingPaceEstimate,
   templateTags = [],
@@ -34,6 +35,7 @@ export function WorkoutEditor({
   stravaMatch?: { session: PerformedSession; plannedWorkoutId: string } | null;
   stravaMatchOnly?: boolean;
   workouts?: Workout[];
+  matchedSessionsByWorkout?: Record<string, PerformedSession>;
   mode?: "scheduled" | "template";
   trainingPaceEstimate?: TrainingPaceEstimate;
   templateTags?: string[];
@@ -428,23 +430,47 @@ export function WorkoutEditor({
     </div>
   );
 
+  const selectedWorkout = stravaMatch ? workouts.find((workout) => workout.id === stravaMatch.plannedWorkoutId) ?? null : null;
+  const combiningWith = stravaMatch && stravaMatch.plannedWorkoutId ? matchedSessionsByWorkout[stravaMatch.plannedWorkoutId] ?? null : null;
   const stravaMatchField = stravaMatch && setStravaMatch ? (
-    <label>
-      <span>Strava match</span>
-      <select
-        aria-label="Strava match"
-        disabled={isBusy}
-        value={stravaMatch.plannedWorkoutId}
-        onChange={(event) => setStravaMatch(event.target.value)}
-      >
-        <option value="">Unplanned</option>
-        {workouts.map((workout) => (
-          <option key={workout.id} value={workout.id}>
-            {formatWeekday(workout.plannedDate)} {formatShortDate(workout.plannedDate)} · {workout.title}
-          </option>
-        ))}
-      </select>
-    </label>
+    <div className="strava-match-field">
+      <p className="strava-match-recording">
+        <span>Recording</span>
+        <strong>{describeRecording(stravaMatch.session)}</strong>
+      </p>
+      <label>
+        <span>Matched workout</span>
+        <select
+          aria-label="Strava match"
+          disabled={isBusy}
+          value={stravaMatch.plannedWorkoutId}
+          onChange={(event) => setStravaMatch(event.target.value)}
+        >
+          <option value="">Unplanned</option>
+          {workouts.map((workout) => {
+            const occupant = matchedSessionsByWorkout[workout.id];
+            return (
+              <option key={workout.id} value={workout.id}>
+                {formatWeekday(workout.plannedDate)} {formatShortDate(workout.plannedDate)} · {workout.title}
+                {occupant ? ` — has a ${describeRecordingDistance(occupant)} recording` : ""}
+              </option>
+            );
+          })}
+        </select>
+      </label>
+      {combiningWith && selectedWorkout ? (
+        <div className="settings-note settings-note--warning strava-match-combine" role="note">
+          <strong>This combines two recordings into one session.</strong>
+          <span>
+            {selectedWorkout.title} already has a {describeRecordingDistance(combiningWith)} recording from{" "}
+            {formatSessionDay(combiningWith.occurredAt)}. Saving joins them into{" "}
+            one {combinedDistanceLabel(stravaMatch.session, combiningWith)}session on{" "}
+            {formatSessionDay(earlierOccurrence(stravaMatch.session, combiningWith))}, and the other day will show no run.
+            Only combine files that are parts of the same workout.
+          </span>
+        </div>
+      ) : null}
+    </div>
   ) : null;
 
   return (
@@ -468,7 +494,7 @@ export function WorkoutEditor({
                 onClick={saveStravaMatch}
               >
                 <Save size={16} />
-                <span>{isSaving ? "Saving…" : "Save match"}</span>
+                <span>{isSaving ? "Saving…" : combiningWith ? "Combine runs" : "Save match"}</span>
               </button>
             ) : null}
             <button type="button" title="Close" disabled={isBusy} onClick={handleClose}>
@@ -481,9 +507,11 @@ export function WorkoutEditor({
           {stravaMatchOnly ? (
             <>
               <div className="workout-editor-basics">{stravaMatchField}</div>
-              <p className="strava-match-confirmation-note">
-                Save to confirm the selected workout, even when it was already selected.
-              </p>
+              {combiningWith ? null : (
+                <p className="strava-match-confirmation-note">
+                  Saving confirms this match, even if it was already selected.
+                </p>
+              )}
             </>
           ) : <>
           <div className="workout-editor-basics">
@@ -644,7 +672,7 @@ export function WorkoutEditor({
                   ? "Saving…"
                   : mode === "template"
                     ? "Save to library"
-                    : "Save"}
+                    : combiningWith ? "Save and combine runs" : "Save"}
               </span>
             </button>
           </div> : null}
@@ -652,4 +680,32 @@ export function WorkoutEditor({
       </aside>
     </div>
   );
+}
+
+function sessionMiles(session: PerformedSession) {
+  return session.totalDistanceMeters ? session.totalDistanceMeters / 1609.344 : null;
+}
+
+function describeRecordingDistance(session: PerformedSession) {
+  const miles = sessionMiles(session);
+  return miles ? `${formatNumber(Math.round(miles * 10) / 10)} mi` : session.sport;
+}
+
+function formatSessionDay(occurredAt: string) {
+  const date = occurredAt.slice(0, 10);
+  return `${formatWeekday(date)}, ${formatShortDate(date)}`;
+}
+
+function describeRecording(session: PerformedSession) {
+  return `${formatSessionDay(session.occurredAt)} · ${describeRecordingDistance(session)}`;
+}
+
+function earlierOccurrence(left: PerformedSession, right: PerformedSession) {
+  return left.occurredAt <= right.occurredAt ? left.occurredAt : right.occurredAt;
+}
+
+function combinedDistanceLabel(left: PerformedSession, right: PerformedSession) {
+  const leftMiles = sessionMiles(left);
+  const rightMiles = sessionMiles(right);
+  return leftMiles && rightMiles ? `${formatNumber(Math.round((leftMiles + rightMiles) * 10) / 10)} mi ` : "";
 }

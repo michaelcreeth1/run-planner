@@ -2433,6 +2433,32 @@ dt {
   padding: 10px;
 }
 
+.workout-stack-entry {
+  display: contents;
+}
+
+/* Brief ring when a recording is opened from Activities. */
+.entry-located {
+  animation: entry-located 2.4s ease-out;
+  border-radius: var(--radius-md);
+}
+
+@keyframes entry-located {
+  0%, 55% {
+    box-shadow: 0 0 0 2px var(--primary), 0 0 0 7px var(--tint-info-bg);
+  }
+  100% {
+    box-shadow: 0 0 0 2px transparent, 0 0 0 7px transparent;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .entry-located {
+    animation: none;
+    box-shadow: 0 0 0 2px var(--primary);
+  }
+}
+
 .day-column--empty .workout-stack {
   align-content: center;
 }
@@ -3276,6 +3302,32 @@ dt {
   color: var(--tint-warning-text);
 }
 
+.session-review-link {
+  background: transparent;
+  border: 0;
+  border-radius: var(--radius-sm);
+  color: var(--tint-warning-text);
+  cursor: pointer;
+  display: inline-block;
+  font: inherit;
+  font-size: 0.72rem;
+  font-weight: 650;
+  margin: 3px 0 0 -4px;
+  padding: 2px 4px;
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 2px;
+}
+
+.session-review-link:hover {
+  background: color-mix(in srgb, var(--warning) 16%, transparent);
+}
+
+.session-review-link:focus-visible {
+  box-shadow: var(--focus-ring);
+  outline: 0;
+}
+
 .workout-primary-action {
   height: 100%;
   min-height: 0;
@@ -3847,6 +3899,36 @@ dt {
 .editor-panel header .workout-editor-match-save:disabled {
   cursor: default;
   opacity: 0.62;
+}
+
+.strava-match-field {
+  display: grid;
+  gap: 10px;
+}
+
+.strava-match-recording {
+  align-items: baseline;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  margin: 0;
+}
+
+.strava-match-recording span {
+  color: var(--text-secondary);
+  font-size: 0.78rem;
+  font-weight: 600;
+}
+
+.strava-match-recording strong {
+  font-size: 0.9rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.strava-match-combine {
+  display: grid;
+  gap: 4px;
+  line-height: 1.45;
 }
 
 .strava-match-confirmation-note {
@@ -5631,6 +5713,11 @@ button.goal-impact-cell:focus-visible {
   color: var(--text-secondary);
 }
 
+.settings-pill--warning {
+  background: var(--tint-warning-bg);
+  color: var(--tint-warning-text);
+}
+
 .settings-kv {
   display: grid;
 }
@@ -5719,8 +5806,10 @@ button.goal-impact-cell:focus-visible {
 }
 
 .activity-table {
+  container-type: inline-size;
   display: grid;
 }
+
 
 .activity-table-head,
 .activity-table-row {
@@ -5747,6 +5836,22 @@ button.goal-impact-cell:focus-visible {
 }
 
 .activity-table-row:hover {
+  background: var(--bg-muted);
+}
+
+/* The arrow's hit area spans the row, so any part of a recording opens it in its week. */
+article.activity-table-row {
+  cursor: pointer;
+  position: relative;
+}
+
+.activity-open-week::after {
+  content: "";
+  inset: 0;
+  position: absolute;
+}
+
+article.activity-table-row:has(.activity-open-week:focus-visible) {
   background: var(--bg-muted);
 }
 
@@ -5794,6 +5899,31 @@ button.goal-impact-cell:focus-visible {
 
 .activity-mobile-unit {
   display: none;
+}
+
+/* Stack by the table's own width, so names stay readable beside an open sidebar too. */
+@container (max-width: 720px) {
+  .activity-table-head {
+    display: none;
+  }
+
+  .activity-table-row {
+    gap: 4px 12px;
+    grid-template-columns: minmax(0, 1fr) repeat(3, auto) 40px;
+    padding: 10px 4px;
+  }
+
+  .activity-name {
+    grid-column: 1 / -1;
+  }
+
+  .activity-date {
+    font-size: 0.76rem;
+  }
+
+  .activity-mobile-unit {
+    display: inline;
+  }
 }
 
 .activity-open-week {
@@ -6827,6 +6957,16 @@ button.goal-impact-cell:focus-visible {
   color: var(--danger);
 }
 
+.settings-note--warning {
+  background: var(--tint-warning-bg);
+  border-color: var(--tint-warning-border);
+  color: var(--tint-warning-text);
+}
+
+.settings-note code {
+  font-size: 0.8rem;
+}
+
 .default-goals-card {
   align-content: start;
   display: grid;
@@ -7193,28 +7333,6 @@ button.goal-impact-cell:focus-visible {
 
   .day-add-session--empty {
     min-height: 44px;
-  }
-
-  .activity-table-head {
-    display: none;
-  }
-
-  .activity-table-row {
-    gap: 4px 12px;
-    grid-template-columns: minmax(0, 1fr) repeat(3, auto) 40px;
-    padding: 10px 4px;
-  }
-
-  .activity-name {
-    grid-column: 1 / -1;
-  }
-
-  .activity-date {
-    font-size: 0.76rem;
-  }
-
-  .activity-mobile-unit {
-    display: inline;
   }
 
   .analytics-top-grid,

@@ -113,6 +113,7 @@ function AppShell() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const [planningDataRevision, setPlanningDataRevision] = useState(0);
+  const [focusedActivity, setFocusedActivity] = useState<{ id: string; weekStart: string } | null>(null);
 
   const fallbackWeekStart = startOfWeek(new Date());
   const route = useMemo(
@@ -228,6 +229,45 @@ function AppShell() {
   const trainingPaceEstimateQuery = useTrainingPaceEstimateQuery(
     session?.authenticated ? session.activeAthleteAccountId : null
   );
+  // Opening a recording from Activities lands on its week. Wait for that week's data however long it takes,
+  // then give it a moment to render before bringing the entry into view and flashing it.
+  const focusedWeekLoaded = Boolean(focusedActivity && weekStack[focusedActivity.weekStart]);
+  useEffect(() => {
+    if (!focusedActivity || activeTab !== "week" || !focusedWeekLoaded) {
+      return;
+    }
+    let attempts = 0;
+    let flashTimer: number | undefined;
+    const retryTimer = window.setInterval(() => {
+      attempts += 1;
+      const entry = document.querySelector<HTMLElement>(
+        `.workout-stack-entry[data-activity-ids~="${CSS.escape(focusedActivity.id)}"] > *`
+      );
+      if (!entry && attempts < 20) {
+        return;
+      }
+      window.clearInterval(retryTimer);
+      setFocusedActivity(null);
+      if (!entry) {
+        return;
+      }
+      entry.scrollIntoView({ block: "center", behavior: "smooth" });
+      entry.classList.add("entry-located");
+      flashTimer = window.setTimeout(() => entry.classList.remove("entry-located"), 2400);
+    }, 150);
+    return () => {
+      window.clearInterval(retryTimer);
+      if (flashTimer !== undefined) window.clearTimeout(flashTimer);
+    };
+  }, [activeTab, focusedActivity, focusedWeekLoaded]);
+
+  // Leaving the Week tab before the entry is found drops the request, so it can't fire on a later visit.
+  useEffect(() => {
+    if (activeTab !== "week" && activeTab !== "progress") {
+      setFocusedActivity(null);
+    }
+  }, [activeTab]);
+
   const sharedPlanRules = useMemo(
     () => buildPlanRules({
       defaultGoals: defaultGoalsQuery.data ?? [],
@@ -1667,11 +1707,17 @@ function AppShell() {
               analytics={analyticsPlanning}
               futureWeeks={analyticsFutureWeeks}
               isLoading={analyticsLoading}
+              isStravaConnected={Boolean(stravaStatus?.connected)}
               lookbackWeeks={analyticsLookbackWeeks}
               setFutureWeeks={setAnalyticsFutureWeeks}
               setLookbackWeeks={setAnalyticsLookbackWeeks}
               onSelectWeek={(start) => {
                 selectWeek(start, "header");
+              }}
+              onOpenActivity={(activity) => {
+                const activityWeekStart = startOfWeek(parseDate(activity.startDateLocal.slice(0, 10)));
+                setFocusedActivity({ id: activity.id, weekStart: activityWeekStart });
+                selectWeek(activityWeekStart, "header");
               }}
               onOpenStravaSettings={() => navigate("/settings#strava-settings")}
               onChangeSection={navigateProgressSection}
@@ -1733,6 +1779,7 @@ function AppShell() {
             stravaMatchOnly={stravaMatch?.matchOnly}
             trainingPaceEstimate={trainingPaceEstimateQuery.data}
             workouts={relevantWorkoutsForStravaMatch(stravaMatch, weekStack)}
+            matchedSessionsByWorkout={otherMatchedSessionsByWorkout(stravaMatch, weekStack)}
             setEditor={setEditor}
             setStravaMatch={(plannedWorkoutId) => {
               setStravaMatch((current) => current ? { ...current, plannedWorkoutId } : null);
@@ -1834,6 +1881,25 @@ function allLoadedPerformedSessions(weekStack: Record<string, TrainingWeek>): Pe
         .map((performedSession) => [performedSession.id, performedSession])
     ).values()
   );
+}
+
+/** Recordings already confirmed against each workout, so the match picker can warn before combining runs. */
+function otherMatchedSessionsByWorkout(
+  stravaMatch: StravaMatchDraft | null,
+  weekStack: Record<string, TrainingWeek>
+): Record<string, PerformedSession> {
+  if (!stravaMatch) {
+    return {};
+  }
+  const result: Record<string, PerformedSession> = {};
+  for (const loadedWeek of Object.values(weekStack)) {
+    for (const session of loadedWeek.performedSessions ?? []) {
+      if (session.association === "associated" && session.plannedWorkoutId && session.id !== stravaMatch.session.id) {
+        result[session.plannedWorkoutId] = session;
+      }
+    }
+  }
+  return result;
 }
 
 function relevantWorkoutsForStravaMatch(

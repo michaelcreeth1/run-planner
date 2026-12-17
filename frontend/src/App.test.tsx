@@ -588,8 +588,8 @@ describe("App authentication states", () => {
     await user.type(screen.getByLabelText("Password"), "test-password");
     await user.click(screen.getByRole("button", { name: "Sign in" }));
 
-    expect(await screen.findByRole("heading", { name: "1 activities" })).toBeVisible();
-    await user.click(screen.getByRole("button", { name: "View the week containing Morning Run" }));
+    expect(await screen.findByRole("heading", { name: "1 activity" })).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Show Morning Run in its week" }));
 
     await waitFor(() => {
       expect(window.location.pathname).toBe("/week/2026-07-13");
@@ -1260,14 +1260,14 @@ describe("App mutation handling", () => {
 
     const navigation = await screen.findByRole("navigation", { name: "Primary navigation" });
     await user.click(within(navigation).getByRole("button", { name: "Settings" }));
-    const syncButton = await screen.findByRole("button", { name: "Backfill 180 days" });
+    const syncButton = await screen.findByRole("button", { name: "Import last 180 days" });
     await user.click(syncButton);
 
-    expect(await screen.findByRole("button", { name: "Syncing" })).toBeDisabled();
+    expect(await screen.findByRole("button", { name: "Importing…" })).toBeDisabled();
     expect(syncRequests).toBe(1);
     resolveSync(HttpResponse.json({ detail: "Strava sync failed." }, { status: 503 }));
 
     expect(await screen.findByText("Could not sync Strava.")).toBeVisible();
-    expect(screen.getByRole("button", { name: "Backfill 180 days" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Import last 180 days" })).toBeEnabled();
   });
 });

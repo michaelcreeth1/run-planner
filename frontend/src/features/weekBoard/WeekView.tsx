@@ -931,8 +931,14 @@ function WeekSchedule({
                 </button>
               ) : null}
               <div className="workout-stack" inert={movingWorkout ? true : undefined}>
-                {entries.map((entry) =>
-                  entry.kind === "unplanned" ? (
+                {entries.map((entry) => (
+                  // Tags each entry with its recordings so Activities can open the week right at one of them.
+                  <div
+                    className="workout-stack-entry"
+                    data-activity-ids={(entry.kind === "raw" ? [entry.actual] : entry.activities).map((activity) => activity.id).join(" ")}
+                    key={entry.kind === "unplanned" ? `session-${entry.session.id}` : entry.kind === "raw" ? `actual-${entry.actual.id}` : entry.workout.id}
+                  >
+                  {entry.kind === "unplanned" ? (
                     <PerformedSessionItem
                       activities={entry.activities}
                       key={`session-${entry.session.id}`}
@@ -956,8 +962,9 @@ function WeekSchedule({
                       onScheduleAction={onScheduleAction}
                       readOnly={readOnly}
                     />
-                  )
-                )}
+                  )}
+                  </div>
+                ))}
                 {isEmpty && dateValue < today ? (
                   <span aria-label="No session planned" className="empty-day-action empty-day-action--static">—</span>
                 ) : null}
@@ -1231,7 +1238,18 @@ function PerformedSessionItem({
         {needsReview ? <Circle size={12} aria-hidden="true" /> : <Check size={12} strokeWidth={2.75} aria-hidden="true" />}
         <span>{sessionStatsLabel(session)}</span>
       </p>
-      <small>{needsReview ? "Review match" : outcomeLabel(session.outcome)}</small>
+      {needsReview && onEdit ? (
+        <button
+          aria-label={`Review match for ${title}`}
+          className="session-review-link"
+          type="button"
+          onClick={() => onEdit(session)}
+        >
+          Review match
+        </button>
+      ) : (
+        <small>{needsReview ? "Review match" : outcomeLabel(session.outcome)}</small>
+      )}
       <SessionActions label={`Actions for ${title}`}>
         {onEdit ? (
           <button type="button" title="Edit Strava match" onClick={() => onEdit(session)}>
