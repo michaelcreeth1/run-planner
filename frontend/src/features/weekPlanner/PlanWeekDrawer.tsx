@@ -738,7 +738,7 @@ export function PlanWeekDrawer({
 
           <section className="plan-week-section plan-check-section">
             <div className="section-heading section-heading--split">
-              <h3>Plan check</h3>
+              <h3>Goals</h3>
               {issueCount ? (
                 <span className="rules-status rules-status--attention">
                   {issueCount} {issueCount === 1 ? "adjustment" : "adjustments"}
@@ -781,13 +781,11 @@ export function PlanWeekDrawer({
                     {remainingGap
                       ? "Projected finish is below target"
                       : sharedPendingCount
-                        ? "Schedule looks good so far"
-                        : "No training-rule issues"}
+                        ? "On track so far"
+                        : "All met"}
                   </strong>
                   {remainingGap ? (
                     <small>Add {formatNumber(remainingGap)} mi to reach this week's target.</small>
-                  ) : sharedPendingCount ? (
-                    <small>Some checks will complete as you add sessions.</small>
                   ) : null}
                 </div>
               </div>
@@ -912,7 +910,7 @@ function SharedPlanIssueRow({
         {evaluation.originLabel ? <small>{evaluation.originLabel}</small> : null}
       </div>
       <div className="rule-actions">
-        {onEditRule ? <button type="button" onClick={onEditRule}>Edit rule</button> : null}
+        {onEditRule ? <button type="button" onClick={onEditRule}>Edit goal</button> : null}
         <button type="button" onClick={onAcknowledge}>Allow this week</button>
       </div>
     </div>
@@ -1225,7 +1223,7 @@ function PastWeekReviewDrawer({
                 ))}
               </div>
             ) : (
-              <p className="plan-week-note">No weekly goals were set. Review the activity totals before planning the next week.</p>
+              <p className="plan-week-note">No goals for this week.</p>
             )}
           </section>
         </div>

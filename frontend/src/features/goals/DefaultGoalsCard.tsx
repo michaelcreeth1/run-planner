@@ -62,7 +62,7 @@ export function DefaultGoalsCard({
       })
       .catch((loadError) => {
         if (!controller.signal.aborted && activeProfileIdRef.current === profileId) {
-          setError(loadError instanceof Error ? loadError.message : "Could not load baseline goals.");
+          setError(loadError instanceof Error ? loadError.message : "Could not load goals.");
         }
       })
       .finally(() => {
@@ -119,7 +119,7 @@ export function DefaultGoalsCard({
       onGoalsSaved?.();
     } catch (saveError) {
       if (!controller.signal.aborted && activeProfileIdRef.current === savingProfileId) {
-        setError(saveError instanceof Error ? saveError.message : "Could not save baseline goals.");
+        setError(saveError instanceof Error ? saveError.message : "Could not save goals.");
         setMessage(null);
       }
     } finally {
@@ -147,26 +147,24 @@ export function DefaultGoalsCard({
     <section className="settings-card default-goals-card">
       <header className="settings-card-header goals-section-header">
         <div>
-          <h2>Baseline goals</h2>
+          <h2>Weekly goals</h2>
         </div>
       </header>
       {isLoadingCurrentProfile ? (
         <div className="settings-note">Loading…</div>
       ) : (
         <>
-          <p className="field-help">Affects every week unless a plan or phase rule overrides it. Changes stay in this draft until you save goals.</p>
           <GoalListEditor
             key={`${profileId}-${editorVersion}`}
             addButtonLabel="Add goal"
             disabled={writesBlocked || isSaving}
             drafts={drafts}
             editRequest={editRequest}
-            emptyHint="No goals yet. Add a weekly target or limit, like rest days or a mileage cap."
+            emptyHint="No weekly goals yet."
             metrics={metrics}
             onDraftsChange={(next) => { setDrafts(next); setMessage(null); setError(null); }}
-            // The card intro already explains scope and saving; rows only call out plan overrides.
-            scopeImpact={(draft) => overrideDescription?.(draft) ?? null}
-            persistenceHint=""
+            // Where a plan sets its own version of a goal, the row shows the plan's value.
+            rowNote={(draft) => overrideDescription?.(draft) ?? null}
           />
           <footer className="default-goals-footer" aria-live="polite">
             {hasChanges ? <div className="goal-save-actions">

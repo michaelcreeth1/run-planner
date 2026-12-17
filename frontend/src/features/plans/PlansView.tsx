@@ -528,16 +528,15 @@ export function PlansView({
           <div className="plan-form-section">
             <div className="plan-form-section-header">
               <div className="section-title-row">
-                <strong>Recurring goals</strong>
+                <strong>Goals</strong>
                 <span>
                   {planEditor.recurringGoals.length}{" "}
                   {planEditor.recurringGoals.length === 1 ? "goal" : "goals"}
                 </span>
               </div>
             </div>
-            <p className="field-help">Saved when you save this plan. Canceling the plan discards goal changes.</p>
             <GoalListEditor
-              addButtonLabel="Add recurring goal"
+              addButtonLabel="Add goal"
               disabled={isSaving || writesBlocked}
               drafts={planEditor.recurringGoals}
               editRequest={editRequest}

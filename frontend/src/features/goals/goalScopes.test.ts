@@ -15,8 +15,8 @@ const plan = {
 } as TrainingPlan;
 
 describe("baseline goal scope", () => {
-  it("explains the weeks where a baseline edit is overridden", () => {
-    expect(baselineOverrideDescription(goalToDraft(baseline[0]), plan)).toBe("Affects every week except overrides in Autumn plan: whole plan, build phase.");
+  it("shows the plan's own version of a weekly goal", () => {
+    expect(baselineOverrideDescription(goalToDraft(baseline[0]), plan)).toBe("Autumn plan: at least 2 rest days · build phase: at least 3 rest days");
     expect(baselineOverrideDescription(goalToDraft(baseline[1]), plan)).toBeNull();
   });
 });

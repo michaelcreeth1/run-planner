@@ -1,4 +1,4 @@
-import { ChevronLeft, ChevronRight, Grid3x3 } from "lucide-react";
+import { ChevronLeft, ChevronRight } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { KeyboardEvent as ReactKeyboardEvent } from "react";
 import { fetchJson } from "../../lib/api";
@@ -6,6 +6,7 @@ import { addDays, parseDate, startOfWeek, todayDateString } from "../../lib/date
 import { formatCompactWeekRange } from "../../lib/formatters";
 import type { PlanWeekSummary, TrainingWeek } from "../../types/domain";
 import type { PlanRule, RuleEvaluation, RuleStatus } from "./ruleEvaluation";
+import { savedGoalSentence } from "./goalDrafts";
 import { buildPlanRules, evaluateRulesForWeek, inferGoalMetric, ruleStatusLabels, summarizeRuleMatrix } from "./ruleEvaluation";
 import { useRuleContext } from "./useRuleContext";
 
@@ -60,6 +61,8 @@ export function GoalImpactSection({
   const loadedRevisionRef = useRef(dataRevision);
   const [reloadToken, setReloadToken] = useState(0);
   const [activeCellKey, setActiveCellKey] = useState<string | null>(null);
+  // The grid is analysis, not part of editing goals: it stays folded behind its one-line summary.
+  const [isOpen, setIsOpen] = useState(false);
   const currentWeekStart = useMemo(() => startOfWeek(new Date()), []);
 
   const weekStarts = useMemo(() => {
@@ -117,7 +120,7 @@ export function GoalImpactSection({
     return Array.from(new Set(
       activeGoals
         .filter((goal) => !chartedMetrics.has(inferGoalMetric(goal)))
-        .map((goal) => goal.label.trim())
+        .map((goal) => savedGoalSentence(goal))
         .filter(Boolean)
     ));
   }, [defaultGoals, plan, rules]);
@@ -158,7 +161,7 @@ export function GoalImpactSection({
       left: Math.max(0, left - labelWidth - (scroller.clientWidth - labelWidth) / 2 + header.offsetWidth / 2),
       behavior: "instant"
     });
-  }, [matrix, focusedWeek, centerRequest]);
+  }, [matrix, focusedWeek, centerRequest, isOpen]);
 
   function focusWeek(weekStart: string) {
     setFocusedWeek(weekStart);
@@ -239,9 +242,25 @@ export function GoalImpactSection({
     <section className="settings-card goal-impact-card">
       <header className="settings-card-header goals-section-header">
         <div>
-          <h2>Goal impact</h2>
+          <h2>How weeks measured up</h2>
+          <p className="goal-impact-summary">
+            {!error && summary ? (
+              summary.evaluatedWeeks
+                ? <><strong>{summary.healthyWeeks} of {summary.evaluatedWeeks}</strong> week{summary.evaluatedWeeks === 1 ? "" : "s"} met every goal</>
+                : "No weeks to measure yet"
+            ) : null}
+            <button
+              type="button"
+              className="text-action"
+              aria-expanded={isOpen}
+              onClick={() => setIsOpen((current) => !current)}
+            >
+              {isOpen ? "Hide weeks" : "Show weeks"}
+            </button>
+          </p>
         </div>
         <div className="goal-impact-controls">
+          {isOpen ? <>
           <nav className="goal-impact-week-nav" aria-label="Browse goal impact weeks">
             <button type="button" className="icon-button" aria-label="Previous week" title="Previous week" disabled={weekStarts.indexOf(focusedWeek) <= 0} onClick={() => focusWeek(weekStarts[weekStarts.indexOf(focusedWeek) - 1])}><ChevronLeft size={14} /></button>
             <button type="button" className="text-action" title={formatCompactWeekRange(currentWeekStart, addDays(currentWeekStart, 6))} onClick={() => focusWeek(currentWeekStart)}>Current week</button>
@@ -262,30 +281,15 @@ export function GoalImpactSection({
             ))}
           </div>
         </div>
+          </> : null}
         </div>
       </header>
 
       {error ? <div className="settings-note settings-note--danger">{error}</div> : null}
-      {!error && isLoading ? <div className="settings-note">Checking the timeframe against your goals…</div> : null}
-      {!error && !isLoading && !plan ? (
-        <div className="goals-empty-state goals-empty-state--compact">
-          <Grid3x3 size={17} />
-          <div>
-            <strong>No active plan</strong>
-            <span>Showing recent weeks only. Create a training plan to see goal coverage ahead.</span>
-          </div>
-        </div>
-      ) : null}
+      {isOpen && !error && isLoading ? <div className="settings-note">Loading weeks…</div> : null}
 
-      {!error && matrix && summary && matrix.columns.length > 0 ? (
+      {isOpen && !error && matrix && summary && matrix.columns.length > 0 ? (
         <>
-          <p className="goal-impact-summary">
-            Meeting all checks <strong>{summary.healthyWeeks} / {summary.evaluatedWeeks}</strong> evaluated week{summary.evaluatedWeeks === 1 ? "" : "s"}
-            <span> · {summary.warningWeeks} warning{summary.warningWeeks === 1 ? "" : "s"}</span>
-            <span> · {summary.failureWeeks} failing week{summary.failureWeeks === 1 ? "" : "s"}</span>
-            <span> · {summary.pendingWeeks} pending</span>
-          </p>
-
           <div className="goal-impact-scroll" ref={scrollRef}>
             <div
               className="goal-impact-grid"
@@ -360,11 +364,11 @@ export function GoalImpactSection({
 
           {selectedCell ? <div className="goal-impact-cell-detail" role="region" aria-label="Selected goal explanation" aria-live="polite">
             <strong>{selectedCell.evaluation.ruleLabel} · {ruleStatusLabels[selectedCell.evaluation.status]}</strong>
-            <small>{selectedCell.weekLabel} · {selectedCell.evaluation.originLabel}</small>
+            <small>{[selectedCell.weekLabel, selectedCell.evaluation.originLabel].filter(Boolean).join(" · ")}</small>
             <p>{selectedCell.evaluation.reason}</p>
             {selectedCell.evaluation.metrics ? <small>{selectedCell.evaluation.metrics}</small> : null}
             <div><button type="button" className="text-action" onClick={() => onSelectWeek(selectedCell.weekStart)}>View week</button>
-            <button type="button" className="text-action" onClick={() => setSelectedCell(null)}>Close explanation</button></div>
+            <button type="button" className="text-action" onClick={() => setSelectedCell(null)}>Close</button></div>
           </div> : null}
           <footer className="goal-impact-legend" aria-hidden="true">
             {legendStatuses.map((status) => (
@@ -375,12 +379,12 @@ export function GoalImpactSection({
             ))}
             <span className="goal-impact-legend-item">
               <span className="goal-impact-plan-cell goal-impact-plan-cell--active goal-impact-plan-cell--legend plan-phase--base" />
-              Plan active
+              Plan week
             </span>
           </footer>
           {unchartedGoalLabels.length ? (
             <p className="goal-impact-uncharted">
-              Checked on each week's page, not charted here: {unchartedGoalLabels.join(" · ")}
+              Also checked each week: {unchartedGoalLabels.join(" · ")}
             </p>
           ) : null}
         </>
@@ -499,10 +503,10 @@ function CellPopover({ tooltip }: { tooltip: CellTooltip }) {
         </span>
       </div>
       <span className="goal-impact-popover-week">{weekLabel}</span>
-      <small>{evaluation.originLabel}</small>
+      {evaluation.originLabel ? <small>{evaluation.originLabel}</small> : null}
       <p>{evaluation.reason}</p>
       {evaluation.metrics ? <small>{evaluation.metrics}</small> : null}
-      {attentionStatuses.has(evaluation.status) ? <small className="goal-impact-popover-hint">Select to see details and open the week.</small> : null}
+      {attentionStatuses.has(evaluation.status) ? <small className="goal-impact-popover-hint">Select to open the week.</small> : null}
     </div>
   );
 }

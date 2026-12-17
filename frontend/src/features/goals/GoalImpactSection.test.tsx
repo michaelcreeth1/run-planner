@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
@@ -77,7 +77,7 @@ function makeSummary(overrides: Partial<PlanWeekSummary>): PlanWeekSummary {
 
 
 describe("compact goal heatmap", () => {
-  it("shows the heatmap immediately, centers this week, and explains a tapped cell before navigation", async () => {
+  it("shows the heatmap when opened, centers this week, and explains a tapped cell before navigation", async () => {
     const user = userEvent.setup();
     const onSelectWeek = vi.fn();
     const starts: string[] = [];
@@ -90,6 +90,7 @@ describe("compact goal heatmap", () => {
       return HttpResponse.json(makeWeek({ weekStartDate: start, weekEndDate: addDays(start, 6) }));
     }));
     renderView(<GoalImpactSection onSelectWeek={onSelectWeek} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Show weeks" }));
     const grid = await screen.findByRole("grid", { name: "Goal status per week" });
     expect(screen.queryByText("See impact across weeks")).not.toBeInTheDocument();
     expect(screen.queryByText("Effective goals this week")).not.toBeInTheDocument();
@@ -118,6 +119,7 @@ describe("compact goal heatmap", () => {
       return HttpResponse.json(makeWeek({ weekStartDate: start, weekEndDate: addDays(start, 6) }));
     }));
     const view = renderView(<GoalImpactSection dataRevision={0} isActive onSelectWeek={vi.fn()} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Show weeks" }));
     const grid = await screen.findByRole("grid", { name: "Goal status per week" });
     const focusable = within(grid).getAllByRole("gridcell").filter((cell) => cell.tabIndex === 0);
     expect(focusable).toHaveLength(1);

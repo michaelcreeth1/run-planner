@@ -197,7 +197,6 @@ export function GoalsView({
           <div className="plan-form-header">
             <div>
               <strong>{raceForm.id ? "Edit race" : "Create race"}</strong>
-              <span>Race details can be linked to a training plan after they are saved.</span>
             </div>
             <button type="button" className="ghost-button" onClick={() => setRaceForm(null)}>
               Close
@@ -342,7 +341,6 @@ export function GoalsView({
               <Flag size={18} />
               <div>
                 <strong>{races.length ? "No upcoming races" : "No races yet"}</strong>
-                <span>Add a race here, then link it from a training plan when you are ready.</span>
               </div>
             </div>
           ) : null}

@@ -50,19 +50,17 @@ export function WeekChecksCard({
   }
 
   const summary = issueCount
-    ? issueCount === 1
-      ? "1 issue"
-      : `${issueCount} issues`
+    ? `${issueCount} need${issueCount === 1 ? "s" : ""} attention`
     : pendingCount
       ? `${pendingCount} pending`
-      : "No training-rule issues";
+      : "All met";
 
   return (
     <details className="week-checks-card" open={isOpen} onToggle={(event) => setIsOpen(event.currentTarget.open)}>
       <summary className="week-checks-header">
         <span className="week-checks-title">
           <ListChecks size={15} />
-          <strong>Training checks</strong>
+          <strong>Goals</strong>
         </span>
         <span className="week-checks-summary">
           <small>{summary}</small>

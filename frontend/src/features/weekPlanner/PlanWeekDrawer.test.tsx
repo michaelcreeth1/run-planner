@@ -154,10 +154,10 @@ describe("PlanWeekDrawer", () => {
     render(<PlannerHarness onSave={onSave} />);
 
     expect(screen.getByRole("heading", { name: "Week plan" })).toBeVisible();
-    expect(screen.getByRole("heading", { name: "Plan check" })).toBeVisible();
+    expect(screen.getByRole("heading", { name: "Goals" })).toBeVisible();
     expect(screen.getByText("1 adjustment")).toBeInTheDocument();
     expect(screen.getByText("5 planned, target range 10-12")).toBeInTheDocument();
-    expect(screen.queryByRole("heading", { name: "Goals" })).not.toBeInTheDocument();
+    expect(screen.getAllByRole("heading", { name: "Goals" })).toHaveLength(1);
     expect(screen.queryByText("Week-specific targets")).not.toBeInTheDocument();
     expect(screen.queryByText(/goals are advisory and never prevent you from saving/i)).not.toBeInTheDocument();
 
@@ -499,7 +499,7 @@ describe("PlanWeekDrawer", () => {
     await user.click(screen.getByRole("button", { name: "Match target" }));
 
     expect(screen.getByLabelText("Mon session 1 mileage")).toHaveValue(10);
-    expect(screen.getByText("Schedule looks good so far")).toBeInTheDocument();
+    expect(screen.getByText("On track so far")).toBeInTheDocument();
     expect(screen.queryByText("5 planned, target range 10-12")).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Use schedule" })).not.toBeInTheDocument();
   });
@@ -510,7 +510,7 @@ describe("PlanWeekDrawer", () => {
 
     await user.click(screen.getByRole("button", { name: "Use schedule" }));
 
-    expect(screen.getByText("Schedule looks good so far")).toBeInTheDocument();
+    expect(screen.getByText("On track so far")).toBeInTheDocument();
   });
 
   it("shows one plan check when stored and inherited guardrails overlap", () => {
@@ -547,9 +547,9 @@ describe("PlanWeekDrawer", () => {
     });
     render(<PlannerHarness initialDraft={draft} onSave={vi.fn()} />);
 
-    expect(screen.getByRole("heading", { name: "Plan check" })).toBeVisible();
+    expect(screen.getByRole("heading", { name: "Goals" })).toBeVisible();
     expect(screen.getByText("1 adjustment")).toBeInTheDocument();
-    expect(screen.getAllByText("No more than 2 hard days")).toHaveLength(1);
+    expect(screen.getAllByText("At most 2 hard days")).toHaveLength(1);
     expect(screen.queryByText("Week-specific targets")).not.toBeInTheDocument();
   });
 
@@ -610,7 +610,7 @@ describe("PlanWeekDrawer", () => {
     }));
     render(<PlannerHarness initialDraft={draft} onSave={onSave} />);
 
-    const shareRow = screen.getByText(/Long run no more than 30% of week/).closest(".rule-row") as HTMLElement;
+    const shareRow = screen.getByText(/Long run at most 30% of the week/).closest(".rule-row") as HTMLElement;
     await user.click(within(shareRow).getByRole("button", { name: "Allow this week" }));
     await user.click(screen.getByRole("button", { name: "Save plan" }));
 
@@ -718,7 +718,7 @@ describe("PlanWeekDrawer", () => {
     expect(within(dialog).getByRole("button", { name: "Save plan" })).toBeEnabled();
   });
 
-  it("tells Edit rule whether the week has unsaved changes", async () => {
+  it("tells Edit goal whether the week has unsaved changes", async () => {
     const user = userEvent.setup();
     const onEditRule = vi.fn();
     const draft = mismatchedDraft();
@@ -731,12 +731,12 @@ describe("PlanWeekDrawer", () => {
       plannedDistance: "5"
     }));
     const { unmount } = render(<PlannerHarness initialDraft={draft} onEditRule={onEditRule} onSave={vi.fn()} />);
-    await user.click(screen.getAllByRole("button", { name: "Edit rule" })[0]);
+    await user.click(screen.getAllByRole("button", { name: "Edit goal" })[0]);
     expect(onEditRule).toHaveBeenLastCalledWith(expect.anything(), false);
     unmount();
 
     render(<PlannerHarness initialDraft={draft} onEditRule={onEditRule} onSave={vi.fn()} startsDirty />);
-    await user.click(screen.getAllByRole("button", { name: "Edit rule" })[0]);
+    await user.click(screen.getAllByRole("button", { name: "Edit goal" })[0]);
     expect(onEditRule).toHaveBeenLastCalledWith(expect.anything(), true);
   });
 

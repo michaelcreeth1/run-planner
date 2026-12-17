@@ -5177,6 +5177,12 @@ dt {
   color: var(--text-primary);
   font-weight: 650;
 }
+.goal-impact-summary .text-action {
+  margin-left: 10px;
+}
+.goal-impact-card h2 {
+  white-space: nowrap;
+}
 
 .goal-impact-scroll {
   overflow-x: auto;

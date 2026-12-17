@@ -34,9 +34,9 @@ export function GoalListEditor({
   editRequest = null,
   metrics,
   onDraftsChange,
+  rowNote,
   scopeImpact,
-  scopeOptions,
-  persistenceHint = "Saved when you save this plan."
+  scopeOptions
 }: {
   addButtonLabel: string;
   disabled?: boolean;
@@ -45,9 +45,11 @@ export function GoalListEditor({
   editRequest?: GoalEditRequest | null;
   metrics: GoalMetricDefinition[];
   onDraftsChange: (drafts: GoalDraft[]) => void;
+  /** A short fact shown on the row whether or not it is being edited. */
+  rowNote?: (draft: GoalDraft) => string | null;
+  /** Detail shown only while the row is being edited. */
   scopeImpact?: (draft: GoalDraft) => string | null;
   scopeOptions?: GoalScopeOption[];
-  persistenceHint?: string;
 }) {
   const [editingKey, setEditingKey] = useState<string | null>(null);
   const metricsByKey = useMemo(() => metricMap(metrics), [metrics]);
@@ -132,6 +134,7 @@ export function GoalListEditor({
     const sentence = metric ? goalSentence(draft, metric) : draft.legacyLabel || "Unsupported goal";
     const scopeLabel = scopeOptions?.find((option) => option.value === (draft.mesocyclePhase ?? ""))?.label;
     const impact = scopeImpact?.(draft) ?? null;
+    const note = rowNote?.(draft) ?? null;
     const setRowRef = (node: HTMLElement | null) => {
       if (node) {
         rowRefs.current.set(draft.key, node);
@@ -145,6 +148,7 @@ export function GoalListEditor({
         <article key={draft.key} className="goal-row" ref={setRowRef}>
           <span className="goal-row-sentence">{sentence}</span>
           {scopeLabel ? <small className="goal-row-scope">{scopeLabel}</small> : null}
+          {note ? <small className="goal-row-scope">{note}</small> : null}
           {validationError ? <small className="goal-row-flag">Needs review</small> : null}
           <span className="goal-row-actions">
             <button
@@ -270,8 +274,8 @@ export function GoalListEditor({
         </fieldset>
         <div className="goal-row-feedback" aria-live="polite">
           {validationError ? <small>{validationError}</small> : <span>{sentence}</span>}
+          {note ? <small className="goal-row-impact">{note}</small> : null}
           {impact ? <small className="goal-row-impact">{impact}</small> : null}
-          {persistenceHint ? <small className="goal-row-impact">{persistenceHint}</small> : null}
         </div>
         <div className="goal-row-editor-actions">
           <button

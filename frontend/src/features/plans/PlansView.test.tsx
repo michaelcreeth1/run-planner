@@ -826,15 +826,15 @@ describe("PlansView", () => {
     await user.click(await screen.findByRole("button", { name: "Edit plan" }));
 
     // Existing goals render as compact sentences with the count beside the title.
-    expect(screen.getByText("Recurring goals")).toBeVisible();
+    expect(screen.getByText("Goals")).toBeVisible();
     expect(screen.getByText("1 goal")).toBeVisible();
-    expect(screen.getByText("Complete at least 1 session of strength or mobility")).toBeVisible();
+    expect(screen.getByText("At least 1 strength or mobility session")).toBeVisible();
 
-    await user.click(screen.getByRole("button", { name: "Add recurring goal" }));
+    await user.click(screen.getByRole("button", { name: "Add goal" }));
     await user.selectOptions(screen.getByLabelText("Metric"), "rest_day_count");
     await user.selectOptions(screen.getByLabelText("Goal scope"), "base");
     await user.type(screen.getByLabelText("Value"), "1");
-    expect(screen.getByText("Keep at least 1 day of rest")).toBeVisible();
+    expect(screen.getByText("At least 1 rest day")).toBeVisible();
     await user.click(screen.getByRole("button", { name: "Done editing" }));
 
     const actions = screen.getByRole("group", { name: "Plan editor actions" });
@@ -852,7 +852,7 @@ describe("PlansView", () => {
       metricKey: "rest_day_count",
       category: "recovery",
       goalType: "achievement",
-      label: "Keep at least 1 day of rest",
+      label: "At least 1 rest day",
       unit: "days",
       evaluationMode: "at_least",
       minAcceptable: 1,
@@ -872,7 +872,7 @@ describe("PlansView", () => {
         metricKey: "rest_day_count",
         category: "recovery",
         goalType: "achievement",
-        label: "Keep at least 1 day of rest",
+        label: "At least 1 rest day",
         description: "",
         targetValue: 1,
         minAcceptable: 1,

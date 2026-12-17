@@ -379,7 +379,7 @@ describe("WeekView workout completion", () => {
       </QueryClientProvider>
     );
 
-    const issueSummary = await screen.findByText(/^\d+ issues?$/);
+    const issueSummary = await screen.findByText(/^\d+ needs? attention$/);
     expect(issueSummary.closest("details")).not.toHaveAttribute("open");
   });
 
@@ -417,7 +417,7 @@ describe("WeekView workout completion", () => {
     );
 
     await waitFor(() => expect(queryClient.isFetching()).toBe(0));
-    const checks = screen.getByText("No training-rule issues").closest("details");
+    const checks = screen.getByText("All met").closest("details");
     expect(checks).not.toHaveAttribute("open");
     expect(checks?.previousElementSibling).toHaveClass("week-command-center");
     expect(checks?.nextElementSibling).toHaveClass("week-schedule-panel");

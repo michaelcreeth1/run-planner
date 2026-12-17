@@ -207,7 +207,7 @@ describe("buildPlanRules", () => {
       plan: null
     });
     expect(rules.map((rule) => rule.kind)).toEqual(["hard_days", "long_run_scheduled"]);
-    expect(rules.find((rule) => rule.kind === "long_run_scheduled")?.originLabel).toBe("Built-in check");
+    expect(rules.find((rule) => rule.kind === "long_run_scheduled")?.originLabel).toBe("");
   });
 
   it("uses standard limits while saved goals are still unknown", () => {
@@ -246,9 +246,10 @@ describe("buildPlanRules", () => {
     const hard = rules.find((rule) => rule.kind === "hard_days")!;
     const rest = rules.find((rule) => rule.kind === "rest_days")!;
     expect(hard.threshold).toBe(3);
-    expect(hard.label).toBe("No more than 3 hard days");
+    expect(hard.label).toBe("At most 3 hard days");
     expect(rest.threshold).toBe(2);
-    expect(rest.label).toBe("Preserve at least 2 rest days");
+    // Wording comes from what the goal measures, not the label stored when it was created.
+    expect(rest.label).toBe("At least 2 rest days");
   });
 
   it("adds the down-week rhythm rule only when the plan uses a cadence", () => {
@@ -318,7 +319,7 @@ describe("pending and override states", () => {
     });
     const evaluation = evaluateRule(restRule, { week }, TODAY);
     expect(evaluation.status).toBe("override");
-    expect(evaluation.reason).toContain("waived");
+    expect(evaluation.reason).toBe("Waived for this week.");
   });
 });
 

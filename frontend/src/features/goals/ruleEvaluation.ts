@@ -1,6 +1,7 @@
 import { formatNumber } from "../../lib/formatters";
 import { daysBetween } from "../../lib/dates";
 import { actualPerformedSessions } from "../../lib/weekMetrics";
+import { savedGoalSentence } from "./goalDrafts";
 import type {
   Mesocycle,
   MesocyclePhase,
@@ -61,12 +62,12 @@ export type RuleEvaluation = {
 };
 
 export const ruleStatusLabels: Record<RuleStatus, string> = {
-  pass: "Pass",
-  warning: "Warning",
-  fail: "Fail",
+  pass: "Met",
+  warning: "Close",
+  fail: "Missed",
   pending: "Pending",
-  override: "Override",
-  not_applicable: "Not applicable"
+  override: "Off this week",
+  not_applicable: "Doesn't apply"
 };
 
 const QUALITY_TYPES = new Set([
@@ -98,8 +99,6 @@ const QUALITY_NAME_PATTERN = /tempo|threshold|interval|hill|race|workout|reps|re
 // what is planned. Null means there is nothing to evaluate yet.
 export type EvaluationBasis = "planned" | "actual";
 
-export const BUILT_IN_CHECK_LABEL = "Built-in check";
-
 export function buildPlanRules({
   defaultGoals,
   plan,
@@ -127,14 +126,12 @@ export function buildPlanRules({
   const restMinimum = goalMinimum(restGoal) ?? 1;
   const hardLimit = goalLimit(hardGoal) ?? 2;
   const longRunLimit = goalLimit(longRunPercentGoal) ?? 30;
-  const originFor = (goal: RecurringGoal | null, fallback = "Training preference") => {
-    if (!goal) {
-      return { origin: "baseline" as const, originLabel: fallback };
+  // Only a goal that comes from a plan names its source; the runner's own weekly goals need no label.
+  const originFor = (goal: RecurringGoal | null) => {
+    if (goal && plan?.recurringGoals.some((candidate) => candidate.id === goal.id)) {
+      return { origin: "plan" as const, originLabel: plan.name };
     }
-    if (plan?.recurringGoals.some((candidate) => candidate.id === goal.id)) {
-      return { origin: "plan" as const, originLabel: `${plan.name} plan` };
-    }
-    return { origin: "baseline" as const, originLabel: "Training preference" };
+    return { origin: "baseline" as const, originLabel: "" };
   };
 
   // Saved goals are authoritative: profiles start with seeded defaults, so a missing goal was removed on purpose.
@@ -143,7 +140,7 @@ export function buildPlanRules({
     {
       id: "rest-days",
       kind: "rest_days",
-      label: restGoal?.label ?? `At least ${restMinimum} rest day${restMinimum === 1 ? "" : "s"}`,
+      label: restGoal ? savedGoalSentence(restGoal) : `At least ${restMinimum} rest day${restMinimum === 1 ? "" : "s"}`,
       goalType: restGoal?.goalType ?? "guardrail",
       category: "recovery",
       metricKey: "rest_day_count",
@@ -154,7 +151,7 @@ export function buildPlanRules({
     {
       id: "hard-days",
       kind: "hard_days",
-      label: hardGoal?.label ?? `No more than ${hardLimit} hard days`,
+      label: hardGoal ? savedGoalSentence(hardGoal) : `At most ${hardLimit} hard day${hardLimit === 1 ? "" : "s"}`,
       goalType: hardGoal?.goalType ?? "guardrail",
       category: "quality",
       metricKey: "hard_training_day_count",
@@ -165,7 +162,9 @@ export function buildPlanRules({
     {
       id: "long-run-percent",
       kind: "long_run_percent",
-      label: longRunPercentGoal?.label ?? `Long run no more than ${formatNumber(longRunLimit)}% of week`,
+      label: longRunPercentGoal
+        ? savedGoalSentence(longRunPercentGoal)
+        : `Long run at most ${formatNumber(longRunLimit)}% of the week`,
       goalType: longRunPercentGoal?.goalType ?? "guardrail",
       category: "long_run",
       metricKey: "long_run_share",
@@ -182,7 +181,7 @@ export function buildPlanRules({
       metricKey: "longest_run_distance",
       threshold: null,
       origin: plan ? "plan" : "baseline",
-      originLabel: BUILT_IN_CHECK_LABEL
+      originLabel: ""
     }
   ];
   const rules = builtInRules.filter((rule) =>
@@ -209,7 +208,7 @@ export function buildPlanRules({
       metricKey: null,
       threshold: null,
       origin: "phase",
-      originLabel: "Training phase"
+      originLabel: ""
     });
   }
 
@@ -256,8 +255,8 @@ export function evaluateRule(rule: PlanRule, input: RuleWeekInput, today: string
       status: "override",
       reason:
         overrideGoal.status === "waived"
-          ? `"${overrideGoal.label}" is waived for this week.`
-          : `"${overrideGoal.label}" is turned off for this week.`
+          ? "Waived for this week."
+          : "Turned off for this week."
     };
   }
 
@@ -597,7 +596,7 @@ function planRuleForPhaseGoal(goal: RecurringGoal): PlanRule | null {
   return {
     id: `${kind}-${goal.id}`,
     kind,
-    label: goal.label,
+    label: savedGoalSentence(goal),
     goalType: goal.goalType,
     category: goal.category,
     metricKey,
