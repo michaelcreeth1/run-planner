@@ -1,5 +1,5 @@
 import { BarChart3, RefreshCw, TrendingUp } from "lucide-react";
-import type { Dispatch, SetStateAction } from "react";
+import { useState, type Dispatch, type PointerEvent, type SetStateAction } from "react";
 import { Placeholder } from "../../components/shared/Placeholder";
 import type { AnalyticsPlanning, AnalyticsWeekSummary } from "../../types/domain";
 import { formatMileageProgress, formatNumber, formatShortDate } from "../../lib/formatters";
@@ -31,9 +31,7 @@ export function AnalyticsView({
         <div className="analytics-empty-state">
           <BarChart3 size={24} />
           <div>
-            <p className="eyebrow">Planning analytics</p>
-            <h2>Mileage history needs a backend response.</h2>
-            <span>Connect Strava or start the API to draw the weekly mileage chart.</span>
+            <h2>No mileage history yet</h2>
           </div>
         </div>
       </section>
@@ -129,6 +127,7 @@ function MileageLineChart({
   onSelectWeek: (weekStartDate: string) => void;
   weeks: AnalyticsWeekSummary[];
 }) {
+  const [hoverIndex, setHoverIndex] = useState<number | null>(null);
   const width = 960;
   const height = 360;
   const padding = { bottom: 42, left: 54, right: 28, top: 26 };
@@ -177,6 +176,24 @@ function MileageLineChart({
   const latestActual = weeks.find((week) => week.weekStartDate === anchorWeekStartDate) ?? [...weeks].reverse().find((week) => week.actualMileage > 0);
   const nextPlanned = weeks.find((week) => week.weekStartDate >= anchorWeekStartDate && (projectedFinish(week) > 0 || week.hasPlan));
   const nextTarget = weeks.find((week) => week.weekStartDate >= anchorWeekStartDate && week.targetMileage !== null);
+  const hoverWeek = hoverIndex === null ? null : weeks[hoverIndex] ?? null;
+  const hoverPoints = hoverWeek ? interactivePoints.filter((point) => point.weekStartDate === hoverWeek.weekStartDate) : [];
+  const hoverX = hoverWeek ? chartPoint(hoverWeek.weekStartDate, 0, weeks, yMax, chartWidth, chartHeight, padding).x : 0;
+  const hoverTopY = hoverPoints.length ? Math.min(...hoverPoints.map((point) => point.y)) : padding.top + chartHeight / 2;
+
+  // The nearest week to the pointer, so the whole plot answers a hover, not just the small dots.
+  function trackPointer(event: PointerEvent<HTMLDivElement>) {
+    if (weeks.length === 0) {
+      return;
+    }
+    const bounds = event.currentTarget.getBoundingClientRect();
+    const x = ((event.clientX - bounds.left) / bounds.width) * width;
+    if (!Number.isFinite(x)) {
+      return;
+    }
+    const fraction = weeks.length <= 1 ? 0 : (x - padding.left) / chartWidth;
+    setHoverIndex(Math.min(weeks.length - 1, Math.max(0, Math.round(fraction * (weeks.length - 1)))));
+  }
 
   return (
     <div className="mileage-line-chart">
@@ -187,7 +204,7 @@ function MileageLineChart({
           onClick={() => latestActual && onSelectWeek(latestActual.weekStartDate)}
         >
           <span>{latestActual?.weekState === "current" ? "This week" : "Latest completed week"}</span>
-          <strong>{latestActual ? formatMileageProgress(latestActual.actualMileage, latestActual.targetMileage) : "-"}</strong>
+          <strong>{latestActual ? formatMileageProgress(latestActual.actualMileage, latestActual.targetMileage) : "—"}</strong>
         </button>
         <button
           type="button"
@@ -195,7 +212,7 @@ function MileageLineChart({
           onClick={() => nextPlanned && onSelectWeek(nextPlanned.weekStartDate)}
         >
           <span>{nextPlanned?.weekStartDate === anchorWeekStartDate ? "This week's projected finish" : "Next week's projected finish"}</span>
-          <strong>{nextPlanned ? `${formatNumber(projectedFinish(nextPlanned))} mi` : "-"}</strong>
+          <strong>{nextPlanned ? `${formatNumber(projectedFinish(nextPlanned))} mi` : "—"}</strong>
         </button>
         <button
           type="button"
@@ -203,15 +220,17 @@ function MileageLineChart({
           onClick={() => nextTarget && onSelectWeek(nextTarget.weekStartDate)}
         >
           <span>{nextTarget?.weekStartDate === anchorWeekStartDate ? "This week target" : "Next target"}</span>
-          <strong>{nextTarget ? `${formatNumber(nextTarget.targetMileage ?? 0)} mi` : "-"}</strong>
+          <strong className={nextTarget ? undefined : "mileage-summary-empty"}>
+            {nextTarget ? `${formatNumber(nextTarget.targetMileage ?? 0)} mi` : "None set"}
+          </strong>
         </button>
         <div>
           <span>4-week baseline</span>
-          <strong>{baselineMileage !== null ? `${formatNumber(baselineMileage)} mi` : "-"}</strong>
+          <strong>{baselineMileage !== null ? `${formatNumber(baselineMileage)} mi` : "—"}</strong>
         </div>
       </div>
 
-      <div className="mileage-chart-graphic">
+      <div className="mileage-chart-graphic" onPointerLeave={() => setHoverIndex(null)} onPointerMove={trackPointer}>
         <svg aria-hidden="true" focusable="false" viewBox={`0 0 ${width} ${height}`}>
           <rect className="mileage-chart-plot" x={padding.left} y={padding.top} width={chartWidth} height={chartHeight} rx="8" />
         {yTicks.map((tick) => {
@@ -233,6 +252,9 @@ function MileageLineChart({
           />
         ) : null}
         <line className="mileage-chart-anchor" x1={anchorX} x2={anchorX} y1={padding.top} y2={height - padding.bottom} />
+        {hoverWeek ? (
+          <line className="mileage-chart-hover-line" x1={hoverX} x2={hoverX} y1={padding.top} y2={height - padding.bottom} />
+        ) : null}
         <polyline className="mileage-line mileage-line--actual" points={pointsAttribute(actualPoints)} />
         <polyline className="mileage-line mileage-line--planned" points={pointsAttribute(plannedPoints)} />
         <polyline className="mileage-line mileage-line--target" points={pointsAttribute(targetPoints)} />
@@ -257,25 +279,98 @@ function MileageLineChart({
         </svg>
         {interactivePoints.map((point) => (
           <button
-            aria-label={`Open ${point.kind === "actual-to-date" ? "completed" : point.kind === "planned" ? "projected finish" : point.kind} mileage of ${formatNumber(point.mileage)} miles for week of ${formatShortDate(point.weekStartDate)}`}
+            aria-label={`Open ${pointKindLabel(point.kind, point.weekStartDate === anchorWeekStartDate)} mileage of ${formatNumber(point.mileage)} miles for week of ${formatShortDate(point.weekStartDate)}`}
             className={`mileage-point-control mileage-point-control--${point.kind}`}
             key={`${point.kind}-${point.weekStartDate}`}
+            onBlur={() => setHoverIndex(null)}
             onClick={() => onSelectWeek(point.weekStartDate)}
+            onFocus={() => setHoverIndex(weeks.findIndex((week) => week.weekStartDate === point.weekStartDate))}
             style={{ left: `${(point.x / width) * 100}%`, top: `${(point.y / height) * 100}%` }}
             type="button"
           />
         ))}
+        {hoverWeek ? (
+          <MileageTooltip
+            anchorWeekStartDate={anchorWeekStartDate}
+            below={hoverTopY / height < 0.3}
+            horizontal={hoverX / width < 0.2 ? "start" : hoverX / width > 0.8 ? "end" : "center"}
+            left={(hoverX / width) * 100}
+            top={(hoverTopY / height) * 100}
+            week={hoverWeek}
+          />
+        ) : null}
       </div>
 
       <div className="mileage-chart-legend" aria-label="Mileage chart legend">
         <span><i className="actual" /> Actual</span>
         <span><i className="actual-to-date" /> Completed this week</span>
-        <span><i className="planned" /> Projected finish</span>
-        <span><i className="target" /> Plan target</span>
-        <span><i className="baseline" /> Baseline</span>
+        <span><i className="planned" /> Projected &amp; planned</span>
+        {targetPoints.length ? <span><i className="target" /> Plan target</span> : null}
+        {baselineMileage !== null ? <span><i className="baseline" /> Baseline</span> : null}
       </div>
     </div>
   );
+}
+
+function MileageTooltip({
+  anchorWeekStartDate,
+  below,
+  horizontal,
+  left,
+  top,
+  week
+}: {
+  anchorWeekStartDate: string;
+  below: boolean;
+  horizontal: "start" | "center" | "end";
+  left: number;
+  top: number;
+  week: AnalyticsWeekSummary;
+}) {
+  const isCurrent = week.weekStartDate === anchorWeekStartDate;
+  const isFuture = week.weekStartDate > anchorWeekStartDate;
+  const rows: Array<{ kind: string; label: string; mileage: number }> = [];
+  if (!isFuture && (week.actualMileage > 0 || !isCurrent)) {
+    rows.push({ kind: isCurrent ? "actual-to-date" : "actual", label: isCurrent ? "Completed" : "Actual", mileage: week.actualMileage });
+  }
+  if (!isCurrent && !isFuture && week.plannedMileage > 0) {
+    rows.push({ kind: "planned", label: "Planned", mileage: week.plannedMileage });
+  }
+  if ((isCurrent || isFuture) && projectedFinish(week) > 0) {
+    rows.push({ kind: "planned", label: isCurrent ? "Projected" : "Planned", mileage: projectedFinish(week) });
+  }
+  if (week.targetMileage !== null) {
+    rows.push({ kind: "target", label: "Target", mileage: week.targetMileage });
+  }
+
+  return (
+    <div
+      className={`mileage-chart-tooltip mileage-chart-tooltip--${horizontal}${below ? " mileage-chart-tooltip--below" : ""}`}
+      // The point buttons already name each value for screen readers; this is the visual readout.
+      aria-hidden="true"
+      style={{ left: `${left}%`, top: `${top}%` }}
+    >
+      <strong>{isCurrent ? "This week" : `Week of ${formatShortDate(week.weekStartDate)}`}</strong>
+      {rows.length ? (
+        <dl>
+          {rows.map((row) => (
+            <div key={row.label}>
+              <dt><i className={row.kind} aria-hidden="true" />{row.label}</dt>
+              <dd>{formatNumber(row.mileage)} mi</dd>
+            </div>
+          ))}
+        </dl>
+      ) : (
+        <span>{isFuture ? "Nothing planned" : "Nothing logged"}</span>
+      )}
+    </div>
+  );
+}
+
+function pointKindLabel(kind: "actual" | "actual-to-date" | "planned" | "target", isCurrentWeek: boolean) {
+  if (kind === "actual-to-date") return "completed";
+  if (kind === "planned") return isCurrentWeek ? "projected finish" : "planned";
+  return kind;
 }
 
 function projectedFinish(week: AnalyticsWeekSummary) {
@@ -291,7 +386,7 @@ function ChartPoint({
 }) {
   return (
     <g>
-      <circle className={`mileage-point mileage-point--${kind}`} cx={point.x} cy={point.y} r="4" />
+      <circle className={`mileage-point mileage-point--${kind}`} cx={point.x} cy={point.y} r={kind === "actual" ? 5 : 4} />
     </g>
   );
 }

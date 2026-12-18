@@ -1,7 +1,9 @@
 import { ChevronDown, ChevronRight, ListChecks } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import type { RuleEvaluation, RuleStatus } from "../../features/goals/ruleEvaluation";
-import { buildPlanRules, evaluateRulesForWeek, ruleStatusLabels } from "../../features/goals/ruleEvaluation";
+import { buildPlanRules, evaluateRulesForWeek, inferGoalMetric, ruleStatusLabels } from "../../features/goals/ruleEvaluation";
+import { savedGoalSentence } from "../../features/goals/goalDrafts";
+import type { GoalCardViewModel, GoalDisplayStatus } from "../../features/weekGoals/buildWeekCommandCenterViewModel";
 import { useRuleContext } from "../../features/goals/useRuleContext";
 import { todayDateString } from "../../lib/dates";
 import type { TrainingWeek, Workout } from "../../types/domain";
@@ -10,10 +12,13 @@ import { selectVisibleWeekChecks } from "./weekChecks";
 const attentionStatuses = new Set<RuleStatus>(["warning", "fail"]);
 
 export function WeekChecksCard({
+  goalCards = [],
   week,
   onEditWorkout,
   onOpenPlanWeek
 }: {
+  /** The week's own goals (long run, sessions, strength…), listed beside the standing checks so every goal is in one place. */
+  goalCards?: GoalCardViewModel[];
   week: TrainingWeek;
   onEditWorkout: (workout: Workout) => void;
   onOpenPlanWeek: (week: TrainingWeek) => void;
@@ -29,10 +34,11 @@ export function WeekChecksCard({
     const mesocycle = summary?.mesocycleId
       ? plan?.mesocycles.find((candidate) => candidate.id === summary.mesocycleId) ?? null
       : null;
-    return evaluateRulesForWeek(rules, { week, summary, mesocycle }, todayDateString()).filter(
+    const ruleEvaluations = evaluateRulesForWeek(rules, { week, summary, mesocycle }, todayDateString()).filter(
       (evaluation) => evaluation.status !== "not_applicable"
     );
-  }, [defaultGoals, error, isLoading, plan, week]);
+    return [...ruleEvaluations, ...weekGoalEvaluations(goalCards, week, ruleEvaluations)];
+  }, [defaultGoals, error, goalCards, isLoading, plan, week]);
 
   const issueCount = evaluations.filter((evaluation) => attentionStatuses.has(evaluation.status)).length;
   const pendingCount = evaluations.filter((evaluation) => evaluation.status === "pending").length;
@@ -50,19 +56,17 @@ export function WeekChecksCard({
   }
 
   const summary = issueCount
-    ? issueCount === 1
-      ? "1 issue"
-      : `${issueCount} issues`
+    ? `${issueCount} need${issueCount === 1 ? "s" : ""} attention`
     : pendingCount
       ? `${pendingCount} pending`
-      : "No training-rule issues";
+      : "All met";
 
   return (
     <details className="week-checks-card" open={isOpen} onToggle={(event) => setIsOpen(event.currentTarget.open)}>
       <summary className="week-checks-header">
         <span className="week-checks-title">
           <ListChecks size={15} />
-          <strong>Training checks</strong>
+          <strong>Goals</strong>
         </span>
         <span className="week-checks-summary">
           <small>{summary}</small>
@@ -133,4 +137,50 @@ export function WeekCheckRow({ evaluation, onOpen }: { evaluation: RuleEvaluatio
 function firstRelatedWorkout(evaluation: RuleEvaluation, week: TrainingWeek) {
   const workoutId = evaluation.relatedWorkoutIds[0];
   return workoutId ? week.workouts.find((workout) => workout.id === workoutId) ?? null : null;
+}
+
+const goalCardStatus: Record<GoalDisplayStatus, RuleStatus | null> = {
+  planned: "pending",
+  on_track: "pass",
+  achieved: "pass",
+  exceeded: "pass",
+  at_risk: "warning",
+  partial: "warning",
+  missed: "fail",
+  waived: "override",
+  no_goal: null
+};
+
+/**
+ * Rows for the week's goals that no standing check already covers. Weekly mileage is left out:
+ * the progress line above already measures it against its target.
+ */
+function weekGoalEvaluations(
+  goalCards: GoalCardViewModel[],
+  week: TrainingWeek,
+  ruleEvaluations: RuleEvaluation[]
+): RuleEvaluation[] {
+  const checkedMetrics = new Set(ruleEvaluations.map((evaluation) => evaluation.metricKey).filter(Boolean));
+  return goalCards.flatMap((card) => {
+    const goal = card.goalId ? week.goals.find((candidate) => candidate.id === card.goalId) : undefined;
+    const status = goalCardStatus[card.status];
+    const metricKey = goal ? inferGoalMetric(goal) : null;
+    if (!goal || !status || goal.category === "mileage" || (metricKey && checkedMetrics.has(metricKey))) {
+      return [];
+    }
+    return [{
+      ruleId: `week-goal-${goal.id}`,
+      ruleLabel: savedGoalSentence(goal),
+      weekId: week.id,
+      weekStartDate: week.weekStartDate,
+      weekEndDate: week.weekEndDate,
+      status,
+      reason: card.explanation,
+      relatedWorkoutIds: [],
+      category: goal.category,
+      metricKey,
+      origin: "baseline" as const,
+      originLabel: ""
+    }];
+  });
 }

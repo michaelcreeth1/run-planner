@@ -7,6 +7,7 @@ import { fetchJson } from "../../lib/api";
 import { queryKeys, useGoalRacesQuery } from "../../lib/queries";
 import { useProfileId } from "../../lib/profileContext";
 import type { GoalRace, RaceDistance } from "../../types/domain";
+import { raceDistanceOptions } from "../../lib/options";
 import { DefaultGoalsCard } from "./DefaultGoalsCard";
 import type { GoalEditRequest } from "./GoalListEditor";
 import { todayDateString } from "../../lib/dates";
@@ -22,13 +23,6 @@ const raceDistanceLabels: Record<GoalRace["distance"], string> = {
   other: "Custom distance"
 };
 
-const distanceOptions: Array<{ value: RaceDistance; label: string }> = [
-  { value: "5k", label: "5K" },
-  { value: "10k", label: "10K" },
-  { value: "half_marathon", label: "Half marathon" },
-  { value: "marathon", label: "Marathon" },
-  { value: "other", label: "Other" }
-];
 
 type GoalRaceFormState = {
   id?: string;
@@ -63,10 +57,14 @@ function formatRaceDateParts(dateString: string) {
 }
 
 export function GoalsView({
+  dataRevision = 0,
+  isActive = true,
   editRequest = null,
   writesBlocked,
   onSelectWeek
 }: {
+  dataRevision?: number;
+  isActive?: boolean;
   editRequest?: GoalEditRequest | null;
   writesBlocked: boolean;
   onSelectWeek: (weekStartDate: string) => void;
@@ -156,7 +154,7 @@ export function GoalsView({
     if (
       writesBlocked ||
       !window.confirm(
-        `Delete ${race.name}? Any linked training plan will remain and become a date-range plan.`
+        `Delete ${race.name}? Its plan stays.`
       )
     ) {
       return;
@@ -183,13 +181,8 @@ export function GoalsView({
     <section className="settings-view goals-view">
       <header className="goals-page-intro">
         <div>
-          <p className="eyebrow">Training planning</p>
           <h1>Goals &amp; races</h1>
         </div>
-        <button type="button" className="primary-button" onClick={openCreateRace} disabled={writesBlocked}>
-          <Plus size={16} />
-          <span>Add race</span>
-        </button>
       </header>
 
       {raceForm ? (
@@ -197,7 +190,6 @@ export function GoalsView({
           <div className="plan-form-header">
             <div>
               <strong>{raceForm.id ? "Edit race" : "Create race"}</strong>
-              <span>Race details can be linked to a training plan after they are saved.</span>
             </div>
             <button type="button" className="ghost-button" onClick={() => setRaceForm(null)}>
               Close
@@ -228,7 +220,7 @@ export function GoalsView({
                 value={raceForm.distance}
                 onChange={(event) => setRaceForm((current) => current ? { ...current, distance: event.target.value as RaceDistance } : current)}
               >
-                {distanceOptions.map((option) => (
+                {raceDistanceOptions.map((option) => (
                   <option key={option.value} value={option.value}>
                     {option.label}
                   </option>
@@ -319,7 +311,6 @@ export function GoalsView({
 
       {raceSuccess ? <div className="settings-note">{raceSuccess}</div> : null}
 
-      <GoalImpactSection key={profileId} onSelectWeek={onSelectWeek} />
       <div className="goals-layout">
         <DefaultGoalsCard
           editRequest={editRequest}
@@ -334,7 +325,7 @@ export function GoalsView({
             </div>
             <button type="button" className="ghost-button ghost-button--compact" onClick={openCreateRace} disabled={writesBlocked}>
               <Plus size={15} />
-              Add
+              Add race
             </button>
           </header>
           {racesError || racesQuery.error ? <div className="settings-note settings-note--danger">{racesError ?? "Could not load goal races."}</div> : null}
@@ -343,7 +334,6 @@ export function GoalsView({
               <Flag size={18} />
               <div>
                 <strong>{races.length ? "No upcoming races" : "No races yet"}</strong>
-                <span>Add a race here, then link it from a training plan when you are ready.</span>
               </div>
             </div>
           ) : null}
@@ -396,6 +386,8 @@ export function GoalsView({
           </details> : null}
         </section>
       </div>
+
+      <GoalImpactSection key={profileId} dataRevision={dataRevision} isActive={isActive} onSelectWeek={onSelectWeek} />
     </section>
   );
 }

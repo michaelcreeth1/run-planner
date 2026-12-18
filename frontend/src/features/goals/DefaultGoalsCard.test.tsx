@@ -83,7 +83,7 @@ describe("DefaultGoalsCard", () => {
 
     const metric = await screen.findByLabelText("Metric");
     expect(metric).toHaveValue("rest_day_count");
-    expect(screen.getByText("Affects every week unless a plan or phase rule overrides it.")).toBeVisible();
+    expect(screen.queryByText(/Saved when you save goals/)).not.toBeInTheDocument();
     await waitFor(() => expect(metric).toHaveFocus());
   });
 
@@ -133,7 +133,7 @@ describe("DefaultGoalsCard", () => {
 
     await user.clear(screen.getByLabelText("Value"));
     await user.type(screen.getByLabelText("Value"), "1");
-    expect(screen.getByText("Keep at least 1 day of rest")).toBeVisible();
+    expect(screen.getByText("At least 1 rest day")).toBeVisible();
     await user.click(screen.getByRole("button", { name: "Done editing" }));
 
     expect(savedPayload).not.toHaveBeenCalled();
@@ -202,7 +202,7 @@ describe("DefaultGoalsCard", () => {
     await waitFor(() => expect(requestCount).toBe(1));
     view.rerender(card("profile-b"));
 
-    expect(await screen.findByText("Keep at least 2 days of rest")).toBeVisible();
+    expect(await screen.findByText("At least 2 rest days")).toBeVisible();
     expect(screen.queryByText("Run at least 10 miles")).not.toBeInTheDocument();
   });
 
@@ -235,7 +235,7 @@ describe("DefaultGoalsCard", () => {
 
     activeProfile = "profile-b";
     view.rerender(card("profile-b"));
-    await user.click(await screen.findByRole("button", { name: "Edit Keep at least 2 days of rest" }));
+    await user.click(await screen.findByRole("button", { name: "Edit At least 2 rest days" }));
     await user.clear(screen.getByLabelText("Value"));
     await user.type(screen.getByLabelText("Value"), "3");
     await user.click(screen.getByRole("button", { name: "Done editing" }));

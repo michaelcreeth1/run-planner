@@ -10,10 +10,12 @@ export function ProgressView({
   analytics,
   futureWeeks,
   isLoading,
+  isStravaConnected = false,
   lookbackWeeks,
   onChangeSection,
   onOpenStravaSettings,
   onSelectWeek,
+  onOpenActivity,
   section,
   setFutureWeeks,
   setLookbackWeeks
@@ -22,10 +24,12 @@ export function ProgressView({
   analytics: AnalyticsPlanning | null;
   futureWeeks: number;
   isLoading: boolean;
+  isStravaConnected?: boolean;
   lookbackWeeks: number;
   onChangeSection: (section: ProgressSection) => void;
   onOpenStravaSettings: () => void;
   onSelectWeek: (weekStartDate: string) => void;
+  onOpenActivity: (activity: StravaActivity) => void;
   section: ProgressSection;
   setFutureWeeks: Dispatch<SetStateAction<number>>;
   setLookbackWeeks: Dispatch<SetStateAction<number>>;
@@ -67,8 +71,9 @@ export function ProgressView({
       ) : (
         <ActivitiesView
           activities={activities}
+          isStravaConnected={isStravaConnected}
           onOpenStravaSettings={onOpenStravaSettings}
-          onSelectWeek={onSelectWeek}
+          onOpenActivity={onOpenActivity}
         />
       )}
     </section>

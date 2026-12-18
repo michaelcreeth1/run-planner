@@ -46,7 +46,7 @@ export function buildWeekContextStrip({
     return {
       kind: "onboarding",
       headline: "No training plan yet",
-      detail: "Create a plan to anchor your weeks to a race and a training phase.",
+      detail: "",
       actionLabel: "Create a plan"
     };
   }

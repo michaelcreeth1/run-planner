@@ -9,13 +9,20 @@ import { SettingsView } from "./SettingsView";
 const apiUrl = (path: string) => new URL(path, window.location.origin).toString();
 
 describe("SettingsView", () => {
+  it("explains missing server setup instead of offering a Strava connection that cannot work", () => {
+    renderSettings({ stravaConfigured: false });
+
+    expect(screen.getByText("Not set up")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Connect Strava" })).toBeDisabled();
+    expect(screen.getByRole("note")).toHaveTextContent("STRAVA_CLIENT_ID");
+  });
+
   it("prioritizes connecting Strava and keeps rare forms collapsed", async () => {
     const user = userEvent.setup();
     renderSettings();
 
     expect(screen.getByRole("button", { name: "Connect Strava" })).toHaveClass("primary");
-    expect(screen.getByRole("button", { name: "Backfill 180 days" })).toBeDisabled();
-    expect(screen.getByText(/connect strava before importing/i)).toBeVisible();
+    expect(screen.getByRole("button", { name: "Import last 180 days" })).toBeDisabled();
     expect(screen.queryByLabelText("Username")).not.toBeInTheDocument();
     expect(screen.queryByLabelText("Profile name")).not.toBeInTheDocument();
     expect(screen.queryByText("Stub")).not.toBeInTheDocument();
@@ -62,7 +69,7 @@ describe("SettingsView", () => {
   });
 });
 
-function renderSettings(overrides: { onRefreshSession?: () => void } = {}) {
+function renderSettings(overrides: { onRefreshSession?: () => void; stravaConfigured?: boolean } = {}) {
   const session: SessionStatus = {
     authenticated: true,
     configured: true,
@@ -87,7 +94,7 @@ function renderSettings(overrides: { onRefreshSession?: () => void } = {}) {
       session={session}
       stravaStatus={{
         connected: false,
-        configured: true,
+        configured: overrides.stravaConfigured ?? true,
         athleteName: null,
         grantedScopes: [],
         expiresAt: null,

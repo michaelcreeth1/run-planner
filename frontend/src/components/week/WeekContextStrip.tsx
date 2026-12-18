@@ -20,7 +20,7 @@ export function WeekContextStrip({ viewModel, onOpenPlan, onJumpToToday }: WeekC
       >
         <div className="week-context-onboarding-copy">
           <strong>{viewModel.headline}</strong>
-          <span>{viewModel.detail}</span>
+          {viewModel.detail ? <span>{viewModel.detail}</span> : null}
         </div>
         <button type="button" className="week-context-cta" onClick={onOpenPlan}>
           <CalendarPlus size={16} aria-hidden="true" />

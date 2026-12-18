@@ -1,5 +1,6 @@
 import {
   CalendarDays,
+  FilePen,
   Library,
   PanelLeftClose,
   PanelLeftOpen,
@@ -25,7 +26,6 @@ import { ProgressView } from "./features/progress/ProgressView";
 import { SettingsView } from "./features/settings/SettingsView";
 import { WeekGoalEditor } from "./features/weekGoals/WeekGoalEditor";
 import { WeekView } from "./features/weekBoard/WeekView";
-import { isCompletelyEmptyWeek } from "./features/weekBoard/weekState";
 import { buildPlanRules } from "./features/goals/ruleEvaluation";
 import type { RuleEvaluation } from "./features/goals/ruleEvaluation";
 import { buildPlanWeekDraft, planWeekDraftToPayload } from "./features/weekPlanner/planWeekDrafts";
@@ -38,9 +38,16 @@ import { useTrainingTimeline } from "./hooks/useTrainingTimeline";
 import { fetchJson, toApiErrorPresentation } from "./lib/api";
 import type { ApiErrorPresentation } from "./lib/api";
 import { addDays, daysBetween, parseDate, startOfWeek, todayDateString } from "./lib/dates";
+import {
+  formatCompactWeekRange,
+  formatShortDate,
+  formatWeekday
+} from "./lib/formatters";
 import { defaultForm, defaultGoalForm, formToPayload, goalFormToPayload } from "./lib/forms";
 import { formatDurationSeconds, paceInputFromMetrics } from "./lib/workoutMetrics";
 import { appRoutePath, parseAppRoute } from "./lib/navigation";
+import { parkPlanWeek, parkedWeekChanged } from "./features/weekPlanner/parkedPlanWeek";
+import type { ParkedPlanWeek } from "./features/weekPlanner/parkedPlanWeek";
 import type { AppRoute, AppTab, PlanningSection, ProgressSection } from "./lib/navigation";
 import { workoutTemplatePayload } from "./lib/prescriptions";
 import { queryKeys, selectPrimaryPlan, useDefaultGoalsQuery, useGoalMetricsQuery, usePlanQuery, usePlansQuery, useTrainingPaceEstimateQuery } from "./lib/queries";
@@ -77,7 +84,6 @@ const primaryTabs = [
 ] as const;
 
 type Theme = "light" | "dark";
-type WeekReviewHandoff = { nextWeekStart: string; reviewedWeekStart: string; wasEmpty: boolean };
 type ScheduleChangeNotice = {
   detail: string;
   undo: { workoutId: string };
@@ -112,6 +118,9 @@ function AppShell() {
   const location = useLocation();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
+  const [planningDataRevision, setPlanningDataRevision] = useState(0);
+  const [focusedActivity, setFocusedActivity] = useState<{ id: string; weekStart: string } | null>(null);
+
   const fallbackWeekStart = startOfWeek(new Date());
   const route = useMemo(
     () => parseAppRoute(location.pathname, location.search, fallbackWeekStart),
@@ -153,6 +162,11 @@ function AppShell() {
   const [isSavingGoal, setIsSavingGoal] = useState(false);
   const [goalSaveError, setGoalSaveError] = useState<string | null>(null);
   const [planWeekDraft, setPlanWeekDraft] = useState<PlanWeekDraft | null>(null);
+  const [planWeekSaveError, setPlanWeekSaveError] = useState<ApiErrorPresentation | null>(null);
+  // A dirty week draft set aside while the runner edits a rule, so the round trip is lossless.
+  const [parkedPlanWeek, setParkedPlanWeek] = useState<ParkedPlanWeek | null>(null);
+  const parkedPlanWeekDraft = parkedPlanWeek?.draft ?? null;
+  const [resumedPlanWeekDraft, setResumedPlanWeekDraft] = useState<PlanWeekDraft | null>(null);
   const [ruleEditRequest, setRuleEditRequest] = useState<RuleEditRequest | null>(null);
   const [stravaMatch, setStravaMatch] = useState<StravaMatchDraft | null>(null);
   const [stravaStatus, setStravaStatus] = useState<StravaStatus | null>(null);
@@ -162,10 +176,11 @@ function AppShell() {
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
   const [copyingPriorWeekId, setCopyingPriorWeekId] = useState<string | null>(null);
   const [isSavingPlanWeek, setIsSavingPlanWeek] = useState(false);
-  const [pendingPlanWeekStart, setPendingPlanWeekStart] = useState<string | null>(null);
-  const [weekReviewHandoff, setWeekReviewHandoff] = useState<WeekReviewHandoff | null>(null);
   const [scheduleChangeNotice, setScheduleChangeNotice] = useState<ScheduleChangeNotice | null>(null);
   const mainRef = useRef<HTMLElement | null>(null);
+
+  // Stable, so the toast's hold-to-keep timer is not restarted by every App render.
+  const dismissScheduleChangeNotice = useCallback(() => setScheduleChangeNotice(null), []);
   const resetSectionScrollRef = useRef(false);
 
   useLayoutEffect(() => {
@@ -226,8 +241,51 @@ function AppShell() {
   const trainingPaceEstimateQuery = useTrainingPaceEstimateQuery(
     session?.authenticated ? session.activeAthleteAccountId : null
   );
+  // Opening a recording from Activities lands on its week. Wait for that week's data however long it takes,
+  // then give it a moment to render before bringing the entry into view and flashing it.
+  const focusedWeekLoaded = Boolean(focusedActivity && weekStack[focusedActivity.weekStart]);
+  useEffect(() => {
+    if (!focusedActivity || activeTab !== "week" || !focusedWeekLoaded) {
+      return;
+    }
+    let attempts = 0;
+    let flashTimer: number | undefined;
+    const retryTimer = window.setInterval(() => {
+      attempts += 1;
+      const entry = document.querySelector<HTMLElement>(
+        `.workout-stack-entry[data-activity-ids~="${CSS.escape(focusedActivity.id)}"] > *`
+      );
+      if (!entry && attempts < 20) {
+        return;
+      }
+      window.clearInterval(retryTimer);
+      setFocusedActivity(null);
+      if (!entry) {
+        return;
+      }
+      entry.scrollIntoView({ block: "center", behavior: "smooth" });
+      entry.classList.add("entry-located");
+      flashTimer = window.setTimeout(() => entry.classList.remove("entry-located"), 2400);
+    }, 150);
+    return () => {
+      window.clearInterval(retryTimer);
+      if (flashTimer !== undefined) window.clearTimeout(flashTimer);
+    };
+  }, [activeTab, focusedActivity, focusedWeekLoaded]);
+
+  // Leaving the Week tab before the entry is found drops the request, so it can't fire on a later visit.
+  useEffect(() => {
+    if (activeTab !== "week" && activeTab !== "progress") {
+      setFocusedActivity(null);
+    }
+  }, [activeTab]);
+
   const sharedPlanRules = useMemo(
-    () => buildPlanRules({ defaultGoals: defaultGoalsQuery.data ?? [], plan: activePlan }),
+    () => buildPlanRules({
+      defaultGoals: defaultGoalsQuery.data ?? [],
+      plan: activePlan,
+      fallbackToBuiltInLimits: defaultGoalsQuery.data === undefined
+    }),
     [activePlan, defaultGoalsQuery.data]
   );
 
@@ -277,11 +335,12 @@ function AppShell() {
     setIsSavingGoal(false);
     setGoalSaveError(null);
     setPlanWeekDraft(null);
+    setPlanWeekSaveError(null);
+    setParkedPlanWeek(null);
+    setResumedPlanWeekDraft(null);
     setRuleEditRequest(null);
     setStravaMatch(null);
     setIsSavingPlanWeek(false);
-    setPendingPlanWeekStart(null);
-    setWeekReviewHandoff(null);
     setCopyingPriorWeekId(null);
     setIsSyncing(false);
     setLoadingWeekStarts(new Set());
@@ -331,6 +390,8 @@ function AppShell() {
   }, [beginDataRequest]);
 
   const loadAnalyticsPlanning = useCallback(() => {
+    // Every schedule, match, sync or rule change ends here, so it also marks plan-level views stale.
+    setPlanningDataRevision((current) => current + 1);
     setAnalyticsLoading(true);
     const params = new URLSearchParams({
       lookbackWeeks: String(analyticsLookbackWeeks),
@@ -499,18 +560,6 @@ function AppShell() {
     didApplyInitialTimelineRange.current = true;
     recenterVisibleWeeks(weekStart, timelineSummary);
   }, [recenterVisibleWeeks, timelineSummary, weekStart]);
-
-  useEffect(() => {
-    if (!pendingPlanWeekStart) {
-      return;
-    }
-    const pendingWeek = weekStack[pendingPlanWeekStart];
-    if (!pendingWeek) {
-      return;
-    }
-    setPlanWeekDraft(buildPlanWeekDraft(pendingWeek, weekStack));
-    setPendingPlanWeekStart(null);
-  }, [pendingPlanWeekStart, weekStack]);
 
   useEffect(() => {
     if (!copyWeekSourceAnchor) {
@@ -809,7 +858,48 @@ function AppShell() {
   }
 
   function openPlanWeek(targetWeek: TrainingWeek) {
+    // Past weeks are done: they are read on the week page, not edited.
+    if (targetWeek.weekState === "past") {
+      return;
+    }
+    if (parkedPlanWeekDraft?.weekStartDate === targetWeek.weekStartDate) {
+      resumeParkedPlanWeek();
+      return;
+    }
+    setPlanWeekSaveError(null);
     setPlanWeekDraft(buildPlanWeekDraft(targetWeek, weekStack));
+  }
+
+  function resumeParkedPlanWeek() {
+    if (!parkedPlanWeek) {
+      return;
+    }
+    const { draft } = parkedPlanWeek;
+    const currentWeek = weekStack[draft.weekStartDate];
+    selectWeek(draft.weekStartDate, "time-rail");
+    setPlanWeekSaveError(null);
+    setParkedPlanWeek(null);
+    // Saving a set-aside draft replaces the week's schedule, so never let it silently undo newer edits.
+    if (
+      currentWeek &&
+      parkedWeekChanged(parkedPlanWeek, currentWeek) &&
+      !window.confirm(
+        `${formatCompactWeekRange(draft.weekStartDate, draft.weekEndDate)} changed after you set your edits aside.\n\n` +
+          "OK: keep your edits, replacing the newer changes.\nCancel: discard your edits."
+      )
+    ) {
+      setResumedPlanWeekDraft(null);
+      setPlanWeekDraft(buildPlanWeekDraft(currentWeek, weekStack));
+      return;
+    }
+    setResumedPlanWeekDraft(draft);
+    setPlanWeekDraft(draft);
+  }
+
+  function closePlanWeek() {
+    setPlanWeekDraft(null);
+    setResumedPlanWeekDraft(null);
+    setPlanWeekSaveError(null);
   }
 
   function blockStaleWrite(action: string) {
@@ -842,11 +932,7 @@ function AppShell() {
       return;
     }
     if (draft.weekState === "past") {
-      setApiError({
-        kind: "response",
-        title: "Past week is read-only",
-        detail: "Past weeks can only be completed through the review flow."
-      });
+      setApiError({ kind: "response", title: "Past weeks can't be changed", detail: "This week has ended." });
       return;
     }
     const mutationKey = "plan-week";
@@ -855,6 +941,7 @@ function AppShell() {
     }
     const request = beginDataRequest();
     setIsSavingPlanWeek(true);
+    setPlanWeekSaveError(null);
     try {
       const savedWeek = await fetchJson<TrainingWeek>(`/api/weeks/${draft.weekId}/plan`, {
         method: "PUT",
@@ -868,13 +955,13 @@ function AppShell() {
         ...current,
         [savedWeek.weekStartDate]: savedWeek
       }));
-      setPlanWeekDraft(null);
+      closePlanWeek();
       loadTrainingTimeline();
       loadAnalyticsPlanning();
       setApiError(null);
     } catch (error) {
       if (request.isCurrent()) {
-        setApiError(toApiErrorPresentation(error, "Could not save the week plan."));
+        setPlanWeekSaveError(toApiErrorPresentation(error, "Could not save the week plan."));
       }
     } finally {
       const isCurrent = request.isCurrent();
@@ -883,62 +970,6 @@ function AppShell() {
       if (isCurrent) {
         setIsSavingPlanWeek(false);
       }
-    }
-  }
-
-  async function completeWeekReview(weekId: string) {
-    if (blockStaleWrite("completing the week review")) {
-      return;
-    }
-    const mutationKey = "plan-week";
-    if (!startMutation(mutationKey)) {
-      return;
-    }
-    const request = beginDataRequest();
-    setIsSavingPlanWeek(true);
-    try {
-      const sourceWeek = Object.values(weekStack).find((candidate) => candidate.id === weekId);
-      const savedWeek = await fetchJson<TrainingWeek>(`/api/weeks/${weekId}/review`, {
-        method: "POST",
-        signal: request.signal
-      });
-      if (!request.isCurrent()) {
-        return;
-      }
-      setWeekStack((current) => ({
-        ...current,
-        [savedWeek.weekStartDate]: savedWeek
-      }));
-      setPlanWeekDraft(null);
-      setWeekReviewHandoff({
-        reviewedWeekStart: savedWeek.weekStartDate,
-        nextWeekStart: addDays(savedWeek.weekStartDate, 7),
-        wasEmpty: sourceWeek ? isCompletelyEmptyWeek(sourceWeek) : false
-      });
-      loadTrainingTimeline();
-      loadAnalyticsPlanning();
-      setApiError(null);
-    } catch (error) {
-      if (request.isCurrent()) {
-        setApiError(toApiErrorPresentation(error, "Could not complete the week review."));
-      }
-    } finally {
-      const isCurrent = request.isCurrent();
-      request.finish();
-      finishMutation(mutationKey);
-      if (isCurrent) {
-        setIsSavingPlanWeek(false);
-      }
-    }
-  }
-
-  function planNextWeek(nextWeekStart: string) {
-    setWeekReviewHandoff(null);
-    setPendingPlanWeekStart(nextWeekStart);
-    selectWeek(nextWeekStart, "time-rail");
-    if (weekStack[nextWeekStart]) {
-      setPlanWeekDraft(buildPlanWeekDraft(weekStack[nextWeekStart], weekStack));
-      setPendingPlanWeekStart(null);
     }
   }
 
@@ -1291,7 +1322,7 @@ function AppShell() {
       loadTrainingTimeline();
       loadAnalyticsPlanning();
       setScheduleChangeNotice({
-        detail: `${workout.title} moved to ${plannedDate}.`,
+        detail: `${workout.title} moved to ${formatWeekday(plannedDate)}, ${formatShortDate(plannedDate)}.`,
         undo: { workoutId: workout.id }
       });
       setApiError(null);
@@ -1555,16 +1586,6 @@ function AppShell() {
               detail={apiError.detail}
             />
           ) : null}
-          {scheduleChangeNotice ? (
-            <StatusBanner
-              tone="success"
-              icon={<CalendarDays size={18} />}
-              title="Schedule updated"
-              detail={scheduleChangeNotice.detail}
-              actionLabel="Undo"
-              onAction={() => void undoScheduleChange()}
-            />
-          ) : null}
           {compatibility.status === "checking" ? (
             <StatusBanner
               tone="warning"
@@ -1602,17 +1623,13 @@ function AppShell() {
               onJumpToThisWeek={jumpToThisWeek}
               onLoadNewerWeeks={appendNewerWeeks}
               onLoadOlderWeeks={prependOlderWeeks}
-              onDismissReviewHandoff={() => setWeekReviewHandoff(null)}
               onOpenPlan={() => navigateToTab("plan")}
-              onPlanNextWeek={planNextWeek}
               onSelectTimeWeek={(start) => selectWeek(start, "time-rail")}
               onSelectWeek={(start) => selectWeek(start, "week-stack")}
-              onSkipReview={completeWeekReview}
               selectedWeekStart={weekStart}
               timelineIndex={timelineIndex}
               today={todayDateString()}
               week={week}
-              reviewHandoff={weekReviewHandoff}
               weekStack={weekStack}
               weekStarts={visibleWeekStarts}
               onCreate={openAddSession}
@@ -1633,6 +1650,8 @@ function AppShell() {
           ) : null}
           <div hidden={activeTab !== "plan"}>
             <PlanningWorkspace
+              dataRevision={planningDataRevision}
+              isActive={activeTab === "plan"}
               editRequest={ruleEditRequest}
               key={session.activeAthleteAccountId}
               onChangeSection={navigatePlanningSection}
@@ -1657,11 +1676,17 @@ function AppShell() {
               analytics={analyticsPlanning}
               futureWeeks={analyticsFutureWeeks}
               isLoading={analyticsLoading}
+              isStravaConnected={Boolean(stravaStatus?.connected)}
               lookbackWeeks={analyticsLookbackWeeks}
               setFutureWeeks={setAnalyticsFutureWeeks}
               setLookbackWeeks={setAnalyticsLookbackWeeks}
               onSelectWeek={(start) => {
                 selectWeek(start, "header");
+              }}
+              onOpenActivity={(activity) => {
+                const activityWeekStart = startOfWeek(parseDate(activity.startDateLocal.slice(0, 10)));
+                setFocusedActivity({ id: activity.id, weekStart: activityWeekStart });
+                selectWeek(activityWeekStart, "header");
               }}
               onOpenStravaSettings={() => navigate("/settings#strava-settings")}
               onChangeSection={navigateProgressSection}
@@ -1723,6 +1748,7 @@ function AppShell() {
             stravaMatchOnly={stravaMatch?.matchOnly}
             trainingPaceEstimate={trainingPaceEstimateQuery.data}
             workouts={relevantWorkoutsForStravaMatch(stravaMatch, weekStack)}
+            matchedSessionsByWorkout={otherMatchedSessionsByWorkout(stravaMatch, weekStack)}
             setEditor={setEditor}
             setStravaMatch={(plannedWorkoutId) => {
               setStravaMatch((current) => current ? { ...current, plannedWorkoutId } : null);
@@ -1752,20 +1778,62 @@ function AppShell() {
             }}
           />
         ) : null}
+        <div className="status-toast-stack">
+          {parkedPlanWeekDraft && !planWeekDraft ? (
+            <StatusBanner
+              tone="info"
+              icon={<FilePen size={18} />}
+              title="Unsaved week changes"
+              detail={formatCompactWeekRange(parkedPlanWeekDraft.weekStartDate, parkedPlanWeekDraft.weekEndDate)}
+              actionLabel="Return to week"
+              onAction={resumeParkedPlanWeek}
+              secondaryActionLabel="Discard"
+              onSecondaryAction={() => setParkedPlanWeek(null)}
+              variant="toast"
+            />
+          ) : null}
+          {scheduleChangeNotice ? (
+            <StatusBanner
+              autoDismissMs={12000}
+              key={`${scheduleChangeNotice.undo.workoutId}-${scheduleChangeNotice.detail}`}
+              tone="success"
+              icon={<CalendarDays size={18} />}
+              title="Schedule updated"
+              detail={scheduleChangeNotice.detail}
+              actionLabel="Undo"
+              onAction={() => void undoScheduleChange()}
+              onDismiss={dismissScheduleChangeNotice}
+              variant="toast"
+            />
+          ) : null}
+        </div>
         {planWeekDraft ? (
           <PlanWeekDrawer
             draft={planWeekDraft}
+            error={planWeekSaveError}
             isSaving={isSavingPlanWeek}
             setDraft={setPlanWeekDraft}
+            startsDirty={resumedPlanWeekDraft !== null}
             weekStack={weekStack}
-            onClose={() => setPlanWeekDraft(null)}
-            onCompleteReview={completeWeekReview}
-            onEditRule={(evaluation) => {
+            onClose={closePlanWeek}
+            onEditRule={(evaluation, hasUnsavedChanges) => {
               const destination = evaluation.origin === "baseline" ? "baseline" : "plan";
               const goalId = destination === "plan"
                 ? recurringGoalForEvaluation(evaluation, activePlan)?.id ?? null
                 : null;
-              setPlanWeekDraft(null);
+              if (hasUnsavedChanges) {
+                if (
+                  parkedPlanWeek &&
+                  parkedPlanWeek.draft.weekStartDate !== planWeekDraft.weekStartDate &&
+                  !window.confirm(
+                    `Discard your unsaved changes to ${formatCompactWeekRange(parkedPlanWeek.draft.weekStartDate, parkedPlanWeek.draft.weekEndDate)}?`
+                  )
+                ) {
+                  return;
+                }
+                setParkedPlanWeek(parkPlanWeek(planWeekDraft, weekStack[planWeekDraft.weekStartDate]));
+              }
+              closePlanWeek();
               setRuleEditRequest((current) => ({
                 requestId: (current?.requestId ?? 0) + 1,
                 goalId,
@@ -1824,6 +1892,25 @@ function allLoadedPerformedSessions(weekStack: Record<string, TrainingWeek>): Pe
         .map((performedSession) => [performedSession.id, performedSession])
     ).values()
   );
+}
+
+/** Recordings already confirmed against each workout, so the match picker can warn before combining runs. */
+function otherMatchedSessionsByWorkout(
+  stravaMatch: StravaMatchDraft | null,
+  weekStack: Record<string, TrainingWeek>
+): Record<string, PerformedSession> {
+  if (!stravaMatch) {
+    return {};
+  }
+  const result: Record<string, PerformedSession> = {};
+  for (const loadedWeek of Object.values(weekStack)) {
+    for (const session of loadedWeek.performedSessions ?? []) {
+      if (session.association === "associated" && session.plannedWorkoutId && session.id !== stravaMatch.session.id) {
+        result[session.plannedWorkoutId] = session;
+      }
+    }
+  }
+  return result;
 }
 
 function relevantWorkoutsForStravaMatch(

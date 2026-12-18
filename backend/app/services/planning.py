@@ -91,7 +91,7 @@ WEEK_PURPOSE_IDS = frozenset(
         "custom",
     }
 )
-PAST_WEEK_READ_ONLY_DETAIL = "Past weeks are read-only. Complete a review instead."
+PAST_WEEK_READ_ONLY_DETAIL = "Past weeks are read-only."
 DEFAULT_EASY_PACE_SECONDS_PER_MILE = 600
 EASY_WORKOUT_TYPES = {"easy", "recovery", "long_run", "medium_long"}
 WORK_PACE_FACTORS = {

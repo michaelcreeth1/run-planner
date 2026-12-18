@@ -171,7 +171,7 @@ export function SettingsView({
       await fetchJson<{ status: string }>("/api/auth/strava/disconnect", {
         method: "POST"
       });
-      setSettingsMessage("Strava disconnected. Connect again to refresh stored tokens.");
+      setSettingsMessage("Strava disconnected.");
       onRefreshStatus();
       onRefreshActivities();
     } catch (error) {
@@ -180,6 +180,19 @@ export function SettingsView({
       setIsDisconnectingStrava(false);
     }
   }
+
+  const isStravaConnected = Boolean(stravaStatus?.connected);
+  // Without server credentials the OAuth start endpoint can only fail, so explain that here instead.
+  const isStravaUnconfigured = Boolean(stravaStatus && !stravaStatus.configured && !isStravaConnected);
+  const stravaPill = isStravaConnected
+    ? { tone: "success", label: "Connected" }
+    : isStravaUnconfigured
+      ? { tone: "warning", label: "Not set up" }
+      : { tone: "neutral", label: "Not connected" };
+  // The status endpoint restates the pill for ordinary states; only show messages that add information.
+  const stravaMessage = stravaStatus?.message && !/^(Connected to Strava|Strava is configured but not connected|Strava is not configured)\.$/.test(stravaStatus.message)
+    ? stravaStatus.message
+    : null;
 
   return (
     <section className="settings-view">
@@ -194,11 +207,8 @@ export function SettingsView({
         <header className="settings-card-header">
           <div>
             <h2>Strava</h2>
-            <p>Connection and activity sync</p>
           </div>
-          <span className={`settings-pill ${stravaStatus?.connected ? "settings-pill--success" : "settings-pill--neutral"}`}>
-            {stravaStatus?.connected ? "Connected" : "Not connected"}
-          </span>
+          <span className={`settings-pill settings-pill--${stravaPill.tone}`}>{stravaPill.label}</span>
         </header>
         <div className="settings-kv">
           <div className="settings-kv-row">
@@ -207,18 +217,23 @@ export function SettingsView({
           </div>
           <div className="settings-kv-row">
             <span>Granted scopes</span>
-            <strong>{stravaStatus?.grantedScopes.length ? stravaStatus.grantedScopes.join(", ") : "none"}</strong>
+            <strong>{stravaStatus?.grantedScopes.length ? stravaStatus.grantedScopes.join(", ") : "—"}</strong>
           </div>
         </div>
-        {stravaStatus?.message ? (
-          <div className="settings-note">{stravaStatus.message}</div>
+        {isStravaUnconfigured ? (
+          <div className="settings-note settings-note--warning" role="note">
+            Strava isn't set up on this server yet. Add <code>STRAVA_CLIENT_ID</code> and{" "}
+            <code>STRAVA_CLIENT_SECRET</code> to the backend environment, restart it, then refresh this page.
+          </div>
+        ) : stravaMessage ? (
+          <div className="settings-note">{stravaMessage}</div>
         ) : null}
         <div className="settings-actions">
           <button
             className={stravaStatus?.connected ? undefined : "primary"}
             ref={connectStravaButtonRef}
             type="button"
-            disabled={writesBlocked}
+            disabled={writesBlocked || isStravaUnconfigured}
             onClick={connectStrava}
           >
             <Link size={16} />
@@ -231,7 +246,7 @@ export function SettingsView({
             onClick={onBackfill}
           >
             <RefreshCw size={16} />
-            <span>{isSyncing ? "Syncing" : "Backfill 180 days"}</span>
+            <span>{isSyncing ? "Importing…" : "Import last 180 days"}</span>
           </button>
           <button
             type="button"
@@ -241,21 +256,20 @@ export function SettingsView({
             }}
           >
             <RefreshCw size={16} />
-            <span>Refresh</span>
+            <span>Refresh status</span>
           </button>
-          <button
-            className="danger"
-            disabled={!stravaStatus?.connected || isDisconnectingStrava || writesBlocked}
-            type="button"
-            onClick={disconnectStrava}
-          >
-            <Trash2 size={16} />
-            <span>{isDisconnectingStrava ? "Disconnecting" : "Disconnect"}</span>
-          </button>
+          {isStravaConnected || isDisconnectingStrava ? (
+            <button
+              className="danger"
+              disabled={isDisconnectingStrava || writesBlocked}
+              type="button"
+              onClick={disconnectStrava}
+            >
+              <Trash2 size={16} />
+              <span>{isDisconnectingStrava ? "Disconnecting…" : "Disconnect"}</span>
+            </button>
+          ) : null}
         </div>
-        {!stravaStatus?.connected ? (
-          <p className="field-help">Connect Strava before importing activity history.</p>
-        ) : null}
         {lastSyncJob ? (
           <div className="settings-note">
             Last sync {lastSyncJob.status}: {lastSyncJob.activitiesFetched} fetched,{" "}
@@ -268,7 +282,6 @@ export function SettingsView({
         <header className="settings-card-header">
           <div>
             <h2>About</h2>
-            <p>Component versions</p>
           </div>
         </header>
         <div className="settings-kv">
@@ -291,7 +304,6 @@ export function SettingsView({
         <header className="settings-card-header">
           <div>
             <h2>Profiles</h2>
-            <p>Manage athlete names and timezones</p>
           </div>
           <button
             type="button"
@@ -402,7 +414,6 @@ export function SettingsView({
           <header className="settings-card-header">
             <div>
               <h2>Create user</h2>
-              <p>Add a new account with its own login</p>
             </div>
             <button type="button" disabled={writesBlocked} onClick={() => setIsCreatingUser((current) => !current)}>
               {isCreatingUser ? <X size={16} /> : <Plus size={16} />}

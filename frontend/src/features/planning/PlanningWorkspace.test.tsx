@@ -1,7 +1,9 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { describe, expect, it, vi } from "vitest";
+import { ProfileContext } from "../../lib/profileContext";
 import { PlanningWorkspace } from "./PlanningWorkspace";
 
 vi.mock("../plans/PlansView", () => ({
@@ -15,16 +17,21 @@ vi.mock("../goals/GoalsView", () => ({ GoalsView: () => <div>Goal workspace</div
 
 function WorkspaceHarness() {
   const [section, setSection] = useState<"overview" | "goals">("overview");
+  const [queryClient] = useState(() => new QueryClient());
   return (
-    <PlanningWorkspace
-      onChangeSection={setSection}
-      onPlanApplied={vi.fn()}
-      onSelectPlan={vi.fn()}
-      onSelectWeek={vi.fn()}
-      section={section}
-      selectedPlanId={null}
-      writesBlocked={false}
-    />
+    <QueryClientProvider client={queryClient}>
+      <ProfileContext.Provider value="profile-1">
+        <PlanningWorkspace
+          onChangeSection={setSection}
+          onPlanApplied={vi.fn()}
+          onSelectPlan={vi.fn()}
+          onSelectWeek={vi.fn()}
+          section={section}
+          selectedPlanId={null}
+          writesBlocked={false}
+        />
+      </ProfileContext.Provider>
+    </QueryClientProvider>
   );
 }
 

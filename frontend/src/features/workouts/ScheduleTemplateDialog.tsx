@@ -55,7 +55,6 @@ export function ScheduleTemplateDialog({ template, initialDate, isSaving, error,
           <div className="session-picker-body">
             {error ? <p role="alert" className="settings-note settings-note--danger">{error}</p> : null}
             <label><span>Date</span><input aria-label="Schedule date" disabled={isSaving} required type="date" value={date} onChange={(event) => setDate(event.target.value)} /></label>
-            <p className="field-help">This adds an independent copy. Your saved workout stays in the library.</p>
             <WorkoutTemplatePreview template={template} />
           </div>
           <footer className="editor-actions"><button className="ghost-button" disabled={isSaving} type="button" onClick={dismiss}>Cancel</button><button className="primary-button" disabled={isSaving || !date} type="submit"><CalendarPlus size={17} />{isSaving ? "Scheduling…" : "Schedule workout"}</button></footer>

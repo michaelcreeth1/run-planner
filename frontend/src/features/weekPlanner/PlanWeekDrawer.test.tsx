@@ -6,16 +6,24 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { addDays, startOfWeek, todayDateString } from "../../lib/dates";
 import { server } from "../../test/server";
 import type { PlanWeekDraft, TrainingWeek, WorkoutTemplate } from "../../types/domain";
+import type { ApiErrorPresentation } from "../../lib/api";
+import type { RuleEvaluation } from "../goals/ruleEvaluation";
 import { PlanWeekDrawer } from "./PlanWeekDrawer";
 import { planWeekDraftToPayload } from "./planWeekDrafts";
 
 function PlannerHarness({
+  error = null,
   initialDraft = mismatchedDraft(),
+  onEditRule,
   onSave,
+  startsDirty = false,
   weekStack = {}
 }: {
+  error?: ApiErrorPresentation | null;
   initialDraft?: PlanWeekDraft;
+  onEditRule?: (evaluation: RuleEvaluation, hasUnsavedChanges: boolean) => void;
   onSave: (draft: PlanWeekDraft) => void;
+  startsDirty?: boolean;
   weekStack?: Record<string, TrainingWeek>;
 }) {
   const [draft, setDraft] = useState<PlanWeekDraft | null>(() => initialDraft);
@@ -23,11 +31,13 @@ function PlannerHarness({
   return draft ? (
     <PlanWeekDrawer
       draft={draft}
+      error={error}
       isSaving={false}
       onClose={vi.fn()}
-      onCompleteReview={vi.fn()}
+      onEditRule={onEditRule}
       onSave={onSave}
       setDraft={setDraft}
+      startsDirty={startsDirty}
       weekStack={weekStack}
     />
   ) : null;
@@ -80,12 +90,25 @@ describe("PlanWeekDrawer", () => {
     expect(saved.workouts.find((workout) => workout.id === "remaining")?.plannedDistance).toBe("7");
     expect(planWeekDraftToPayload(saved, week).workouts.map((workout) => workout.plannedDistance)).toEqual([5, 7]);
   });
+  it("shows a week short of its target as a warning, not as met", () => {
+    const weekStartDate = addDays(startOfWeek(new Date()), 7);
+    const draft: PlanWeekDraft = {
+      ...mismatchedDraft(), weekStartDate, weekEndDate: addDays(weekStartDate, 6),
+      weekState: "future", hasExistingPlan: false, workouts: [], goals: []
+    };
+    const week: TrainingWeek = { ...priorTrainingWeek(weekStartDate, 0), id: draft.weekId, weekState: "future", targetMileage: 40, workouts: [] };
+    render(<PlannerHarness initialDraft={draft} onSave={vi.fn()} weekStack={{ [weekStartDate]: week }} />);
+
+    const status = screen.getByText("Short of this week's target").closest(".plan-check-clear");
+    expect(status).toHaveClass("plan-check-clear--short");
+    expect(screen.getByText("Add 40 mi to reach it.")).toBeVisible();
+    expect(screen.queryByText("All met")).not.toBeInTheDocument();
+  });
   it("matches its title to unplanned and already-planned current weeks", () => {
     const draft = { ...mismatchedDraft(), weekState: "current" as const, hasExistingPlan: false };
     const props = {
       isSaving: false,
       onClose: vi.fn(),
-      onCompleteReview: vi.fn(),
       onSave: vi.fn(),
       setDraft: vi.fn(),
       weekStack: {}
@@ -96,7 +119,42 @@ describe("PlanWeekDrawer", () => {
 
     rerender(<PlanWeekDrawer {...props} draft={{ ...draft, hasExistingPlan: true }} />);
 
-    expect(screen.getByRole("heading", { name: "Adjust week" })).toBeVisible();
+    expect(screen.getByRole("heading", { name: "Edit week" })).toBeVisible();
+  });
+
+  it("folds the days already behind you into one line with what was logged", () => {
+    const today = todayDateString();
+    const weekStartDate = startOfWeek(new Date());
+    const base = mismatchedDraft();
+    const draft: PlanWeekDraft = {
+      ...base, weekStartDate, weekEndDate: addDays(weekStartDate, 6), weekState: "current", hasExistingPlan: true,
+      goals: [],
+      workouts: [{ ...base.workouts[0], draftId: "today", plannedDate: today, plannedDistance: "4" }]
+    };
+    const week: TrainingWeek = {
+      ...priorTrainingWeek(weekStartDate, 0), id: draft.weekId, weekState: "current", workouts: [],
+      plannedMileage: 0, actualMileage: 5, targetMileage: null,
+      performedSessions: [{
+        id: "logged", athleteAccountId: "athlete-1", occurredAt: `${weekStartDate}T07:00:00`, sport: "run",
+        recordings: [{ stravaActivityId: "recording", contributesToTotals: true }],
+        plannedWorkoutId: null, prescriptionRevisionId: null, association: "unmatched",
+        matchProvenance: "automatic", outcome: "unplanned", intensityCategory: "easy",
+        evidence: "activity_summary", assessmentNote: "", evidenceChanged: false, version: 1,
+        totalDistanceMeters: 8046.72, totalDurationSeconds: 2700,
+        manualDistanceMeters: null, manualDurationSeconds: null
+      }]
+    };
+    render(<PlannerHarness initialDraft={draft} onSave={vi.fn()} weekStack={{ [weekStartDate]: week }} />);
+
+    const earlierDayCount = Array.from({ length: 7 }, (_, index) => addDays(weekStartDate, index)).filter((day) => day < today).length;
+    const dayRows = document.querySelectorAll(".schedule-draft-day");
+    if (earlierDayCount === 0) {
+      expect(dayRows).toHaveLength(7);
+      return;
+    }
+    expect(dayRows).toHaveLength(7 - earlierDayCount + 1);
+    expect(screen.getByText("5 mi logged")).toBeVisible();
+    expect(screen.queryByText("Earlier in week")).not.toBeInTheDocument();
   });
 
   it("does not hide a workout completed only by legacy status", () => {
@@ -142,11 +200,10 @@ describe("PlanWeekDrawer", () => {
     const onSave = vi.fn();
     render(<PlannerHarness onSave={onSave} />);
 
-    expect(screen.getByRole("heading", { name: "Week plan" })).toBeVisible();
-    expect(screen.getByRole("heading", { name: "Plan check" })).toBeVisible();
+    expect(screen.getByRole("heading", { name: "Goals" })).toBeVisible();
     expect(screen.getByText("1 adjustment")).toBeInTheDocument();
     expect(screen.getByText("5 planned, target range 10-12")).toBeInTheDocument();
-    expect(screen.queryByRole("heading", { name: "Goals" })).not.toBeInTheDocument();
+    expect(screen.getAllByRole("heading", { name: "Goals" })).toHaveLength(1);
     expect(screen.queryByText("Week-specific targets")).not.toBeInTheDocument();
     expect(screen.queryByText(/goals are advisory and never prevent you from saving/i)).not.toBeInTheDocument();
 
@@ -156,32 +213,6 @@ describe("PlanWeekDrawer", () => {
 
     expect(onSave).toHaveBeenCalledOnce();
     expect(onSave).toHaveBeenCalledWith(expect.objectContaining({ weekId: "week-target" }));
-  });
-
-  it("completes a past-week review without exposing or saving a plan draft", async () => {
-    const user = userEvent.setup();
-    const onCompleteReview = vi.fn();
-    const onSave = vi.fn();
-    render(
-      <PlanWeekDrawer
-        draft={{ ...mismatchedDraft(), weekState: "past" }}
-        isSaving={false}
-        onClose={vi.fn()}
-        onCompleteReview={onCompleteReview}
-        onSave={onSave}
-        setDraft={vi.fn()}
-        weekStack={{}}
-      />
-    );
-
-    expect(screen.getByText(/review is read-only/i)).toBeInTheDocument();
-    expect(screen.queryByText("Starting point")).not.toBeInTheDocument();
-    expect(screen.queryByText("Purpose")).not.toBeInTheDocument();
-
-    await user.click(screen.getByRole("button", { name: "Complete review" }));
-
-    expect(onCompleteReview).toHaveBeenCalledWith("week-target");
-    expect(onSave).not.toHaveBeenCalled();
   });
 
   it("offers the last 12 weeks with date ranges and mileage totals", async () => {
@@ -200,8 +231,8 @@ describe("PlanWeekDrawer", () => {
     await user.click(screen.getByRole("button", { name: "Copy week" }));
 
     expect(screen.getAllByRole("menuitem")).toHaveLength(12);
-    expect(screen.getByRole("menuitem", { name: "Copy Jul 6-12, 7 miles" })).toBeEnabled();
-    expect(screen.getByRole("menuitem", { name: "Copy Apr 20-26, 18 miles" })).toBeEnabled();
+    expect(screen.getByRole("menuitem", { name: /^Copy Jul 6-12: 7 mi scheduled/ })).toBeEnabled();
+    expect(screen.getByRole("menuitem", { name: /^Copy Apr 20-26: 18 mi scheduled/ })).toBeEnabled();
   });
 
   it("closes the copy menu before dismissing the week drawer with Escape", async () => {
@@ -212,7 +243,6 @@ describe("PlanWeekDrawer", () => {
         draft={mismatchedDraft()}
         isSaving={false}
         onClose={onClose}
-        onCompleteReview={vi.fn()}
         onSave={vi.fn()}
         setDraft={vi.fn()}
         weekStack={{}}
@@ -241,7 +271,7 @@ describe("PlanWeekDrawer", () => {
     );
 
     await user.click(screen.getByRole("button", { name: "Copy week" }));
-    await user.click(screen.getByRole("menuitem", { name: "Copy Jun 22-28, 9 miles" }));
+    await user.click(screen.getByRole("menuitem", { name: /^Copy Jun 22-28: 9 mi scheduled/ }));
 
     expect(screen.queryByLabelText("Mon session 1 name")).not.toBeInTheDocument();
     expect(screen.getByLabelText("Wed session 1 name")).toHaveValue("Aerobic run 3");
@@ -263,10 +293,10 @@ describe("PlanWeekDrawer", () => {
     expect(screen.getByLabelText("Tue session 1 name")).toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: "Copy week" }));
-    await user.click(screen.getByRole("menuitem", { name: "Copy Jul 6-12, 7 miles" }));
+    await user.click(screen.getByRole("menuitem", { name: /^Copy Jul 6-12: 7 mi scheduled/ }));
 
     expect(confirm).toHaveBeenCalledWith(
-      "Copy this week? Your unsaved schedule and target edits will be discarded."
+      "Replace your unsaved changes with this week?"
     );
     expect(screen.getByLabelText("Tue session 1 name")).toBeInTheDocument();
     confirm.mockRestore();
@@ -307,16 +337,15 @@ describe("PlanWeekDrawer", () => {
     expect(screen.queryByDisplayValue("Gym work")).not.toBeInTheDocument();
   });
 
-  it("adds an easy run and focuses mileage in one click, then restores Rest when removed", async () => {
+  it("adds an easy run and focuses mileage in one click, and removes it again", async () => {
     const user = userEvent.setup();
     render(<PlannerHarness onSave={vi.fn()} />);
 
     const addButton = screen.getByRole("button", { name: "Add workout to Tue" });
     const day = within(addButton.closest(".schedule-draft-day") as HTMLElement);
-    expect(day.getByText("Rest")).toBeVisible();
+    expect(day.queryByLabelText("Tue session 1 name")).not.toBeInTheDocument();
     await user.click(addButton);
 
-    expect(day.queryByText("Rest")).not.toBeInTheDocument();
     expect(day.queryByRole("button", { name: /Quick session/ })).not.toBeInTheDocument();
     expect(day.getByLabelText("Tue session 1 name")).toHaveValue("");
     expect(day.getByLabelText("Tue session 1 type")).toHaveValue("run:easy");
@@ -333,7 +362,6 @@ describe("PlanWeekDrawer", () => {
     await user.click(day.getByRole("button", { name: "Remove Tue session 1" }));
 
     expect(day.queryByLabelText("Tue session 1 name")).not.toBeInTheDocument();
-    expect(day.getByText("Rest")).toBeVisible();
   });
 
   it.each([
@@ -449,7 +477,7 @@ describe("PlanWeekDrawer", () => {
     await user.click(screen.getByRole("button", { name: "Match target" }));
 
     expect(screen.getByLabelText("Mon session 1 mileage")).toHaveValue(10);
-    expect(screen.getByText("Schedule looks good so far")).toBeInTheDocument();
+    expect(screen.getByText("On track so far")).toBeInTheDocument();
     expect(screen.queryByText("5 planned, target range 10-12")).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Use schedule" })).not.toBeInTheDocument();
   });
@@ -460,7 +488,7 @@ describe("PlanWeekDrawer", () => {
 
     await user.click(screen.getByRole("button", { name: "Use schedule" }));
 
-    expect(screen.getByText("Schedule looks good so far")).toBeInTheDocument();
+    expect(screen.getByText("On track so far")).toBeInTheDocument();
   });
 
   it("shows one plan check when stored and inherited guardrails overlap", () => {
@@ -497,9 +525,9 @@ describe("PlanWeekDrawer", () => {
     });
     render(<PlannerHarness initialDraft={draft} onSave={vi.fn()} />);
 
-    expect(screen.getByRole("heading", { name: "Plan check" })).toBeVisible();
+    expect(screen.getByRole("heading", { name: "Goals" })).toBeVisible();
     expect(screen.getByText("1 adjustment")).toBeInTheDocument();
-    expect(screen.getAllByText("No more than 2 hard days")).toHaveLength(1);
+    expect(screen.getAllByText("At most 2 hard days")).toHaveLength(1);
     expect(screen.queryByText("Week-specific targets")).not.toBeInTheDocument();
   });
 
@@ -530,16 +558,174 @@ describe("PlanWeekDrawer", () => {
     ]));
   });
 
-  it("shows detailed week metrics with a live projected finish beside Save", () => {
-    render(<PlannerHarness onSave={vi.fn()} />);
+  it.each([
+    ["distance goal first", ["distance", "share"]],
+    ["share goal first", ["share", "distance"]]
+  ] as const)("waives only the long-run share limit when its goals share a category (%s)", async (_label, order) => {
+    const user = userEvent.setup();
+    const onSave = vi.fn();
+    const draft = mismatchedDraft();
+    const base = draft.goals[0];
+    const goals = {
+      distance: {
+        ...base, draftId: "goal-distance", id: "distance", category: "long_run" as const, goalType: "achievement" as const,
+        label: "Long run 10 mi", targetValue: "10", minAcceptable: "10", maxAcceptable: "", unit: "mi" as const,
+        evaluationMode: "at_least" as const
+      },
+      share: {
+        ...base, draftId: "goal-share", id: "share", category: "long_run" as const, goalType: "guardrail" as const,
+        label: "Long run at most 30%", targetValue: "30", minAcceptable: "", maxAcceptable: "30", unit: "percent" as const,
+        evaluationMode: "at_most" as const
+      }
+    };
+    draft.goals = order.map((key) => goals[key]);
+    draft.workouts = [0, 1, 2].map((index) => ({
+      ...draft.workouts[0],
+      draftId: `run-${index}`,
+      plannedDate: addDays(draft.weekStartDate, index),
+      workoutType: index === 2 ? "long_run" as const : "easy" as const,
+      plannedDistance: index === 2 ? "10" : "4"
+    }));
+    render(<PlannerHarness initialDraft={draft} onSave={onSave} />);
 
-    const summary = screen.getByLabelText("Week plan summary");
-    expect(within(summary).getByText("Projected finish")).toBeInTheDocument();
-    expect(within(summary).getAllByText("5 mi")).toHaveLength(2);
-    expect(within(summary).getByText("0 hard days")).toBeInTheDocument();
-    expect(within(summary).getByText("6 rest days")).toBeInTheDocument();
+    const shareRow = screen.getByText(/Long run at most 30% of the week/).closest(".rule-row") as HTMLElement;
+    await user.click(within(shareRow).getByRole("button", { name: "Allow this week" }));
+    await user.click(screen.getByRole("button", { name: "Save plan" }));
+
+    const saved = onSave.mock.calls[0][0] as PlanWeekDraft;
+    expect(saved.goals.find((goal) => goal.id === "share")?.status).toBe("waived");
+    expect(saved.goals.find((goal) => goal.id === "distance")?.status).not.toBe("waived");
+  });
+
+  it("leaves empty days blank and marks logged days as Logged", () => {
+    const empty = { ...mismatchedDraft(), goals: [], workouts: [] };
+    const { unmount } = render(<PlannerHarness initialDraft={empty} onSave={vi.fn()} />);
+    expect(screen.queryByText("Unplanned")).not.toBeInTheDocument();
+    expect(screen.queryByText("Rest")).not.toBeInTheDocument();
+    unmount();
+
+    const week: TrainingWeek = {
+      ...priorTrainingWeek(empty.weekStartDate, 5),
+      workouts: [],
+      performedSessions: [{
+        id: "logged", athleteAccountId: "athlete-1", occurredAt: `${empty.weekStartDate}T07:00:00`, sport: "run",
+        recordings: [{ stravaActivityId: "recording", contributesToTotals: true }],
+        plannedWorkoutId: null, prescriptionRevisionId: null, association: "unmatched",
+        matchProvenance: "automatic", outcome: "unplanned", intensityCategory: "easy",
+        evidence: "activity_summary", assessmentNote: "", evidenceChanged: false, version: 1,
+        totalDistanceMeters: 8046.72, totalDurationSeconds: 2700,
+        manualDistanceMeters: null, manualDurationSeconds: null
+      }]
+    };
+    render(<PlannerHarness initialDraft={empty} onSave={vi.fn()} weekStack={{ [empty.weekStartDate]: week }} />);
+    expect(screen.getByText("Logged")).toBeInTheDocument();
+    expect(screen.queryByText("Rest")).not.toBeInTheDocument();
+  });
+
+  it("counts logged miles in a first-time plan for the current week", () => {
+    const today = todayDateString();
+    const weekStartDate = startOfWeek(new Date());
+    const base = mismatchedDraft();
+    const draft: PlanWeekDraft = {
+      ...base, weekStartDate, weekEndDate: addDays(weekStartDate, 6), weekState: "current", hasExistingPlan: false,
+      goals: [],
+      workouts: [{ ...base.workouts[0], draftId: "new", plannedDate: today, plannedDistance: "4" }]
+    };
+    // Log the run on a day other than today, so today's planned run is still open.
+    const loggedDay = today === weekStartDate ? addDays(weekStartDate, 1) : weekStartDate;
+    const week: TrainingWeek = {
+      ...priorTrainingWeek(weekStartDate, 0), id: draft.weekId, weekState: "current", workouts: [],
+      plannedMileage: 0, actualMileage: 5, targetMileage: null,
+      performedSessions: [{
+        id: "logged", athleteAccountId: "athlete-1", occurredAt: `${loggedDay}T07:00:00`, sport: "run",
+        recordings: [{ stravaActivityId: "recording", contributesToTotals: true }],
+        plannedWorkoutId: null, prescriptionRevisionId: null, association: "unmatched",
+        matchProvenance: "automatic", outcome: "unplanned", intensityCategory: "easy",
+        evidence: "activity_summary", assessmentNote: "", evidenceChanged: false, version: 1,
+        totalDistanceMeters: 8046.72, totalDurationSeconds: 2700,
+        manualDistanceMeters: null, manualDurationSeconds: null
+      }]
+    };
+    render(<PlannerHarness initialDraft={draft} onSave={vi.fn()} weekStack={{ [weekStartDate]: week }} />);
+
+    expect(screen.getByLabelText("Live projected finish")).toHaveTextContent("Projected finish 9 mi");
+  });
+
+  it("does not count an unmatched run from today twice against today's planned run", () => {
+    const today = todayDateString();
+    const weekStartDate = startOfWeek(new Date());
+    const base = mismatchedDraft();
+    const draft: PlanWeekDraft = {
+      ...base, weekStartDate, weekEndDate: addDays(weekStartDate, 6), weekState: "current", hasExistingPlan: false,
+      goals: [],
+      workouts: [{ ...base.workouts[0], draftId: "today-run", plannedDate: today, plannedDistance: "5" }]
+    };
+    const week: TrainingWeek = {
+      ...priorTrainingWeek(weekStartDate, 0), id: draft.weekId, weekState: "current", workouts: [],
+      plannedMileage: 0, actualMileage: 5, targetMileage: null,
+      performedSessions: [{
+        id: "logged-today", athleteAccountId: "athlete-1", occurredAt: `${today}T07:00:00`, sport: "run",
+        recordings: [{ stravaActivityId: "recording", contributesToTotals: true }],
+        plannedWorkoutId: null, prescriptionRevisionId: null, association: "unmatched",
+        matchProvenance: "automatic", outcome: "unresolved", intensityCategory: "easy",
+        evidence: "activity_summary", assessmentNote: "", evidenceChanged: false, version: 1,
+        totalDistanceMeters: 8046.72, totalDurationSeconds: 2700,
+        manualDistanceMeters: null, manualDurationSeconds: null
+      }]
+    };
+    render(<PlannerHarness initialDraft={draft} onSave={vi.fn()} weekStack={{ [weekStartDate]: week }} />);
+
+    expect(screen.getByLabelText("Live projected finish")).toHaveTextContent("Projected finish 5 mi");
+  });
+
+  it("shows a failed save inside the drawer and keeps the draft for retry", () => {
+    render(
+      <PlannerHarness
+        error={{ kind: "response", title: "Could not save the week plan.", detail: "This week changed elsewhere." }}
+        onSave={vi.fn()}
+      />
+    );
+
+    const dialog = screen.getByRole("dialog");
+    const alert = within(dialog).getByRole("alert");
+    expect(alert).toHaveTextContent("Could not save the week plan.");
+    expect(alert).toHaveTextContent("Your changes are still here");
+    expect(within(dialog).getByRole("button", { name: "Save plan" })).toBeEnabled();
+  });
+
+  it("tells Edit goal whether the week has unsaved changes", async () => {
+    const user = userEvent.setup();
+    const onEditRule = vi.fn();
+    const draft = mismatchedDraft();
+    draft.goals = [];
+    draft.workouts = Array.from({ length: 7 }, (_, index) => ({
+      ...draft.workouts[0],
+      draftId: `daily-${index}`,
+      plannedDate: addDays(draft.weekStartDate, index),
+      intensityCategory: "easy" as const,
+      plannedDistance: "5"
+    }));
+    const { unmount } = render(<PlannerHarness initialDraft={draft} onEditRule={onEditRule} onSave={vi.fn()} />);
+    await user.click(screen.getAllByRole("button", { name: "Edit goal" })[0]);
+    expect(onEditRule).toHaveBeenLastCalledWith(expect.anything(), false);
+    unmount();
+
+    render(<PlannerHarness initialDraft={draft} onEditRule={onEditRule} onSave={vi.fn()} startsDirty />);
+    await user.click(screen.getAllByRole("button", { name: "Edit goal" })[0]);
+    expect(onEditRule).toHaveBeenLastCalledWith(expect.anything(), true);
+  });
+
+  it("shows a live projected finish beside Save, and the target only when there is one", () => {
+    const { unmount } = render(<PlannerHarness onSave={vi.fn()} />);
+
+    expect(screen.queryByLabelText("Week plan summary")).not.toBeInTheDocument();
     expect(screen.queryByText("Suggested")).not.toBeInTheDocument();
     expect(screen.getByRole("status", { name: "Live projected finish" })).toHaveTextContent("Projected finish 5 mi10 mi target · 5 mi below target");
+    unmount();
+
+    render(<PlannerHarness initialDraft={{ ...mismatchedDraft(), goals: [] }} onSave={vi.fn()} />);
+    expect(screen.getByRole("status", { name: "Live projected finish" })).toHaveTextContent(/^Projected finish 5 mi$/);
+    expect(screen.queryByText("No mileage target")).not.toBeInTheDocument();
   });
 });
 

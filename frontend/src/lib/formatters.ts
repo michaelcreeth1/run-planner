@@ -1,6 +1,7 @@
 import type { MileageTrend, PrescriptionBlock, TrainingWeek, Workout } from "../types/domain";
 import { addDays, parseDate } from "./dates";
 import { workoutTypes } from "./options";
+import { prescriptionTotals } from "./prescriptions";
 
 export function formatWeekRange(week: TrainingWeek) {
   return `${formatShortDate(week.weekStartDate)}-${formatShortDate(week.weekEndDate)}`;
@@ -55,15 +56,25 @@ export function formatWorkoutMeta(workout: Workout) {
     return "Rest";
   }
 
+  // Structured workouts store totals estimated from their steps; mark them so they don't read as instructions.
+  const totals = workout.prescription
+    ? prescriptionTotals(workout.prescription, { workoutType: workout.workoutType })
+    : null;
+  const distanceIsEstimate = Boolean(totals && !totals.distanceComplete);
+  const timingIsEstimate = Boolean(totals && (!totals.distanceComplete || !totals.durationComplete));
   const pieces = [];
   if (workout.plannedDistance !== null && workout.plannedDistance > 0) {
-    pieces.push(`${formatNumber(workout.plannedDistance)} mi`);
+    pieces.push(`${distanceIsEstimate ? "~" : ""}${formatNumber(workout.plannedDistance)} mi`);
+  } else if (workout.plannedDuration) {
+    pieces.push(`${formatNumber(workout.plannedDuration / 60)} min`);
   }
-  const pace = workout.plannedPace
-    ? `${formatPaceSeconds(workout.plannedPace)}/mi`
-    : formatPace(workout.plannedDuration, workout.plannedDistance);
-  if (pace !== "-") {
-    pieces.push(pace);
+  if (workout.plannedPace) {
+    pieces.push(`${formatPaceSeconds(workout.plannedPace)}/mi`);
+  } else {
+    const averagePace = formatPace(workout.plannedDuration, workout.plannedDistance);
+    if (averagePace !== "-") {
+      pieces.push(totals ? `${timingIsEstimate ? "~" : ""}${averagePace} avg` : averagePace);
+    }
   }
   return pieces.join(" · ") || workout.status.replaceAll("_", " ");
 }
@@ -76,7 +87,9 @@ function formatPaceSeconds(paceSeconds: number) {
 }
 
 export function formatNumber(value: number) {
-  return Number.isInteger(value) ? String(value) : value.toFixed(1);
+  // Round first so values like 2.9999 read "3", not "3.0".
+  const rounded = Math.round(value * 10) / 10;
+  return Number.isInteger(rounded) ? String(rounded) : rounded.toFixed(1);
 }
 
 export function formatMileageProgress(completed: number, target: number | null) {
@@ -94,10 +107,35 @@ export function formatMileageGap(projected: number, target: number | null) {
 
 export function formatPrescriptionBlock(block: PrescriptionBlock): string {
   if (block.kind === "repeat") {
-    return `${block.repetitions} × (${block.steps.map(formatPrescriptionBlock).join("; ")})${block.recoveryAfterFinal ? " · recovery after final rep" : ""}${block.notes ? ` · ${block.notes}` : ""}`;
+    const isRecovery = (step: PrescriptionBlock) => step.kind === "step" && step.role === "recovery";
+    const work = block.steps.filter((step) => !isRecovery(step));
+    const recoveries = block.steps.filter(isRecovery);
+    const workText = work.length === 1 ? formatPrescriptionBlock(work[0]) : `(${work.map(formatPrescriptionBlock).join("; ")})`;
+    // Say where the recovery falls: totals exclude the one after the final rep unless it is kept.
+    const recoveryText = recoveries.length
+      ? ` · ${recoveries.map(formatRecoveryStep).join(" + ")} recovery ${block.recoveryAfterFinal ? "after each rep" : "between reps"}`
+      : "";
+    return `${block.repetitions} × ${workText}${recoveryText}${block.notes ? ` · ${block.notes}` : ""}`;
   }
-  const role = block.role === "warmup" ? "Warm-up" : block.role === "cooldown" ? "Cool-down" : `${block.role[0].toUpperCase()}${block.role.slice(1)}`;
-  const extent = block.extent === "distance"
+  // "Other" carries no meaning to a runner, so an unlabeled step reads as its distance or time alone.
+  const role = block.role === "warmup" ? "Warm-up"
+    : block.role === "cooldown" ? "Cool-down"
+      : block.role === "other" ? ""
+        : `${block.role[0].toUpperCase()}${block.role.slice(1)}`;
+  const guidance = block.primaryTarget?.guidance || block.notes;
+  return `${formatStepExtent(block)}${role ? ` ${role}` : ""}${guidance ? ` · ${guidance}` : ""}`;
+}
+
+function formatRecoveryStep(step: PrescriptionBlock) {
+  if (step.kind !== "step") {
+    return formatPrescriptionBlock(step);
+  }
+  const guidance = step.primaryTarget?.guidance || step.notes;
+  return `${formatStepExtent(step)}${guidance ? ` (${guidance})` : ""}`;
+}
+
+function formatStepExtent(block: Extract<PrescriptionBlock, { kind: "step" }>) {
+  return block.extent === "distance"
     ? block.displayUnit === "km" ? `${formatNumber((block.distanceMeters ?? 0) / 1000)} km`
       : block.displayUnit === "m" ? `${formatNumber(block.distanceMeters ?? 0)} m`
         : `${formatNumber((block.distanceMeters ?? 0) / 1609.344)} mi`
@@ -105,8 +143,6 @@ export function formatPrescriptionBlock(block: PrescriptionBlock): string {
       ? block.displayUnit === "sec" ? `${formatNumber(block.durationSeconds ?? 0)} sec`
         : `${formatNumber((block.durationSeconds ?? 0) / 60)} min`
       : "Open";
-  const guidance = block.primaryTarget?.guidance || block.notes;
-  return `${extent} ${role}${guidance ? ` · ${guidance}` : ""}`;
 }
 
 export function getMileageTrend(current: number | null | undefined, previous: number | null | undefined): MileageTrend | null {

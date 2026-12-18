@@ -247,7 +247,7 @@ describe("App authentication states", () => {
     await waitFor(() => {
       const options = screen.getAllByRole("menuitem");
       expect(options).toHaveLength(12);
-      options.forEach((option) => expect(option).toBeEnabled());
+      options.forEach((option) => expect(option).not.toHaveTextContent("Loading"));
     });
     await user.keyboard("{Escape}");
     await user.click(screen.getByRole("button", { name: "Add workout to Mon" }));
@@ -331,7 +331,7 @@ describe("App authentication states", () => {
 
     const navigation = await screen.findByRole("navigation", { name: "Primary navigation" });
     await user.click(within(navigation).getByRole("button", { name: "Workouts" }));
-    expect(await screen.findByRole("heading", { name: "Reusable workouts" })).toBeVisible();
+    expect(await screen.findByRole("heading", { name: "Workout library" })).toBeVisible();
     expect(screen.getByRole("heading", { name: "Threshold builder" })).toBeVisible();
 
     await user.click(screen.getByRole("button", { name: "View Threshold builder" }));
@@ -588,8 +588,8 @@ describe("App authentication states", () => {
     await user.type(screen.getByLabelText("Password"), "test-password");
     await user.click(screen.getByRole("button", { name: "Sign in" }));
 
-    expect(await screen.findByRole("heading", { name: "1 activities" })).toBeVisible();
-    await user.click(screen.getByRole("button", { name: "View the week containing Morning Run" }));
+    expect(await screen.findByRole("heading", { name: "1 activity" })).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Show Morning Run in its week" }));
 
     await waitFor(() => {
       expect(window.location.pathname).toBe("/week/2026-07-13");
@@ -809,7 +809,7 @@ describe("App profile request scope", () => {
     await waitFor(() => {
       expect(started).toEqual(new Set(["weeks", "analytics", "timeline", "status", "activities"]));
     });
-    await user.click(await screen.findByRole("button", { name: "Open account menu" }));
+    await user.click(await screen.findByRole("button", { name: /^Open account menu/ }));
     await user.selectOptions(screen.getByLabelText("Profile"), "profile-2");
 
     await waitFor(() => {
@@ -851,11 +851,12 @@ describe("App profile request scope", () => {
     expect(raceForm).not.toBeNull();
     await user.type(within(raceForm!).getByLabelText("Name"), "Profile one race draft");
 
-    await user.click(screen.getByRole("button", { name: "Open account menu" }));
+    await user.click(screen.getByRole("button", { name: /^Open account menu/ }));
     await user.selectOptions(screen.getByLabelText("Profile"), "profile-2");
 
     await waitFor(() => {
       expect(screen.getByLabelText("Profile")).toHaveValue("profile-2");
+      expect(screen.getByRole("button", { name: /^Open account menu/ })).toHaveTextContent("Trail runner");
       expect(screen.queryByDisplayValue("Profile one plan draft")).not.toBeInTheDocument();
       expect(screen.queryByDisplayValue("Profile one race draft")).not.toBeInTheDocument();
     });
@@ -897,7 +898,7 @@ describe("App profile request scope", () => {
     render(<App />);
 
     await waitFor(() => expect(activityStarted).toBe(true));
-    await user.click(await screen.findByRole("button", { name: "Open account menu" }));
+    await user.click(await screen.findByRole("button", { name: /^Open account menu/ }));
     await user.click(screen.getByRole("menuitem", { name: "Log out" }));
 
     expect(await screen.findByRole("heading", { name: "Sign in" })).toBeVisible();
@@ -1260,14 +1261,14 @@ describe("App mutation handling", () => {
 
     const navigation = await screen.findByRole("navigation", { name: "Primary navigation" });
     await user.click(within(navigation).getByRole("button", { name: "Settings" }));
-    const syncButton = await screen.findByRole("button", { name: "Backfill 180 days" });
+    const syncButton = await screen.findByRole("button", { name: "Import last 180 days" });
     await user.click(syncButton);
 
-    expect(await screen.findByRole("button", { name: "Syncing" })).toBeDisabled();
+    expect(await screen.findByRole("button", { name: "Importing…" })).toBeDisabled();
     expect(syncRequests).toBe(1);
     resolveSync(HttpResponse.json({ detail: "Strava sync failed." }, { status: 503 }));
 
     expect(await screen.findByText("Could not sync Strava.")).toBeVisible();
-    expect(screen.getByRole("button", { name: "Backfill 180 days" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Import last 180 days" })).toBeEnabled();
   });
 });

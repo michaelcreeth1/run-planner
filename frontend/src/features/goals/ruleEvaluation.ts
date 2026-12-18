@@ -1,6 +1,7 @@
 import { formatNumber } from "../../lib/formatters";
 import { daysBetween } from "../../lib/dates";
 import { actualPerformedSessions } from "../../lib/weekMetrics";
+import { savedGoalSentence } from "./goalDrafts";
 import type {
   Mesocycle,
   MesocyclePhase,
@@ -21,7 +22,6 @@ export type RuleKind =
   | "rest_days"
   | "hard_days"
   | "long_run_percent"
-  | "long_run_scheduled"
   | "down_week_rhythm";
 
 export type PlanRule = {
@@ -61,12 +61,12 @@ export type RuleEvaluation = {
 };
 
 export const ruleStatusLabels: Record<RuleStatus, string> = {
-  pass: "Pass",
-  warning: "Warning",
-  fail: "Fail",
+  pass: "Met",
+  warning: "Close",
+  fail: "Missed",
   pending: "Pending",
-  override: "Override",
-  not_applicable: "Not applicable"
+  override: "Off this week",
+  not_applicable: "Doesn't apply"
 };
 
 const QUALITY_TYPES = new Set([
@@ -83,10 +83,6 @@ const QUALITY_TYPES = new Set([
 // A limit can be slightly exceeded before it reads as a hard failure.
 const LIMIT_WARNING_TOLERANCE = 1.1;
 
-// Actual activities carry no workout labels, so a completed run only counts as
-// a long run when it takes up a meaningful share of the week.
-const ACTUAL_LONG_RUN_MIN_SHARE = 0.25;
-
 // Ratio-based guidance is misleading while a week is still only a sketch.
 // Wait until there are enough planned runs for a percentage to be useful.
 const MIN_RUNS_FOR_LONG_RUN_SHARE = 3;
@@ -100,10 +96,13 @@ export type EvaluationBasis = "planned" | "actual";
 
 export function buildPlanRules({
   defaultGoals,
-  plan
+  plan,
+  fallbackToBuiltInLimits = false
 }: {
   defaultGoals: RecurringGoal[];
   plan: TrainingPlan | null;
+  /** Use standard limits for checks with no saved goal; only while saved goals are still unknown. */
+  fallbackToBuiltInLimits?: boolean;
 }): PlanRule[] {
   const planGoals = plan?.recurringGoals ?? [];
   const phaseGoals = planGoals.filter((goal) => goal.mesocyclePhase);
@@ -122,21 +121,21 @@ export function buildPlanRules({
   const restMinimum = goalMinimum(restGoal) ?? 1;
   const hardLimit = goalLimit(hardGoal) ?? 2;
   const longRunLimit = goalLimit(longRunPercentGoal) ?? 30;
-  const originFor = (goal: RecurringGoal | null, fallback = "Training preference") => {
-    if (!goal) {
-      return { origin: "baseline" as const, originLabel: fallback };
+  // Only a goal that comes from a plan names its source; the runner's own weekly goals need no label.
+  const originFor = (goal: RecurringGoal | null) => {
+    if (goal && plan?.recurringGoals.some((candidate) => candidate.id === goal.id)) {
+      return { origin: "plan" as const, originLabel: plan.name };
     }
-    if (plan?.recurringGoals.some((candidate) => candidate.id === goal.id)) {
-      return { origin: "plan" as const, originLabel: `${plan.name} plan` };
-    }
-    return { origin: "baseline" as const, originLabel: "Training preference" };
+    return { origin: "baseline" as const, originLabel: "" };
   };
 
-  const rules: PlanRule[] = [
+  // Saved goals are authoritative: profiles start with seeded defaults, so a missing goal was removed on purpose.
+  const includesCheck = (goal: RecurringGoal | null) => fallbackToBuiltInLimits || goal !== null;
+  const builtInRules: PlanRule[] = [
     {
       id: "rest-days",
       kind: "rest_days",
-      label: restGoal?.label ?? `At least ${restMinimum} rest day${restMinimum === 1 ? "" : "s"}`,
+      label: restGoal ? savedGoalSentence(restGoal) : `At least ${restMinimum} rest day${restMinimum === 1 ? "" : "s"}`,
       goalType: restGoal?.goalType ?? "guardrail",
       category: "recovery",
       metricKey: "rest_day_count",
@@ -147,7 +146,7 @@ export function buildPlanRules({
     {
       id: "hard-days",
       kind: "hard_days",
-      label: hardGoal?.label ?? `No more than ${hardLimit} hard days`,
+      label: hardGoal ? savedGoalSentence(hardGoal) : `At most ${hardLimit} hard day${hardLimit === 1 ? "" : "s"}`,
       goalType: hardGoal?.goalType ?? "guardrail",
       category: "quality",
       metricKey: "hard_training_day_count",
@@ -158,26 +157,23 @@ export function buildPlanRules({
     {
       id: "long-run-percent",
       kind: "long_run_percent",
-      label: longRunPercentGoal?.label ?? `Long run no more than ${formatNumber(longRunLimit)}% of week`,
+      label: longRunPercentGoal
+        ? savedGoalSentence(longRunPercentGoal)
+        : `Long run at most ${formatNumber(longRunLimit)}% of the week`,
       goalType: longRunPercentGoal?.goalType ?? "guardrail",
       category: "long_run",
       metricKey: "long_run_share",
       threshold: longRunLimit,
       excludedPhases: overriddenPhases(phaseGoals, "long_run_share"),
       ...originFor(longRunPercentGoal)
-    },
-    {
-      id: "long-run-scheduled",
-      kind: "long_run_scheduled",
-      label: "Long run scheduled",
-      goalType: "achievement",
-      category: "long_run",
-      metricKey: "longest_run_distance",
-      threshold: null,
-      origin: plan ? "plan" : "baseline",
-      originLabel: plan ? `${plan.name} plan` : "Training preference"
     }
   ];
+  const rules = builtInRules.filter((rule) =>
+    rule.id === "rest-days" ? includesCheck(restGoal)
+      : rule.id === "hard-days" ? includesCheck(hardGoal)
+        : rule.id === "long-run-percent" ? includesCheck(longRunPercentGoal)
+          : true
+  );
 
   phaseGoals.forEach((goal) => {
     const phaseRule = planRuleForPhaseGoal(goal);
@@ -196,7 +192,7 @@ export function buildPlanRules({
       metricKey: null,
       threshold: null,
       origin: "phase",
-      originLabel: "Training phase"
+      originLabel: ""
     });
   }
 
@@ -231,8 +227,8 @@ export function evaluateRule(rule: PlanRule, input: RuleWeekInput, today: string
       ...base,
       status: "not_applicable",
       reason: rule.phaseScope
-        ? `This check applies only during the ${phaseName(rule.phaseScope)} phase.`
-        : "A phase-specific check applies this week."
+        ? `Only in the ${phaseName(rule.phaseScope)} phase.`
+        : "A phase goal applies this week."
     };
   }
 
@@ -243,8 +239,8 @@ export function evaluateRule(rule: PlanRule, input: RuleWeekInput, today: string
       status: "override",
       reason:
         overrideGoal.status === "waived"
-          ? `"${overrideGoal.label}" is waived for this week.`
-          : `"${overrideGoal.label}" is turned off for this week.`
+          ? "Waived for this week."
+          : "Turned off for this week."
     };
   }
 
@@ -255,8 +251,8 @@ export function evaluateRule(rule: PlanRule, input: RuleWeekInput, today: string
       status: "pending",
       reason:
         week.weekEndDate < today
-          ? "Nothing was planned or logged for this week."
-          : "Week not planned yet — plan it to check this goal."
+          ? "Nothing planned or logged."
+          : "Not planned yet."
     };
   }
 
@@ -267,8 +263,6 @@ export function evaluateRule(rule: PlanRule, input: RuleWeekInput, today: string
       return { ...base, ...evaluateHardDays(rule, week, basis) };
     case "long_run_percent":
       return { ...base, ...evaluateLongRunPercent(rule, week, basis) };
-    case "long_run_scheduled":
-      return { ...base, ...evaluateLongRunScheduled(week, today, basis) };
     case "down_week_rhythm":
       return { ...base, ...evaluateDownWeekRhythm(input) };
   }
@@ -366,7 +360,7 @@ function evaluateHardDays(rule: PlanRule, week: TrainingWeek, basis: EvaluationB
   if (count > limit) {
     return {
       status: "fail",
-      reason: `${count} hard ${pluralDay(count)} ${word}; limit is ${formatNumber(limit)}.`,
+      reason: `${count} hard ${pluralDay(count)} ${word}.`,
       metrics,
       relatedWorkoutIds
     };
@@ -374,7 +368,7 @@ function evaluateHardDays(rule: PlanRule, week: TrainingWeek, basis: EvaluationB
   if (count >= 2 && hasBackToBackDates(hardDates)) {
     return {
       status: "warning",
-      reason: `${count} hard days ${word} back-to-back; spread them out for recovery.`,
+      reason: `${count} hard days ${word} back-to-back.`,
       metrics,
       relatedWorkoutIds
     };
@@ -395,7 +389,7 @@ function evaluateLongRunPercent(rule: PlanRule, week: TrainingWeek, basis: Evalu
   if (basis === "planned" && plannedRuns.length < MIN_RUNS_FOR_LONG_RUN_SHARE) {
     return {
       status: "pending",
-      reason: `Add at least ${MIN_RUNS_FOR_LONG_RUN_SHARE} runs before checking the long-run share.`
+      reason: `Needs ${MIN_RUNS_FOR_LONG_RUN_SHARE} runs.`
     };
   }
   if (!longRun) {
@@ -418,69 +412,22 @@ function evaluateLongRunPercent(rule: PlanRule, week: TrainingWeek, basis: Evalu
   const relatedWorkoutIds = longRun.workoutId ? [longRun.workoutId] : [];
 
   if (percent <= limit) {
-    return { status: "pass", reason: `Long run is ${Math.round(percent)}% of the weekly mileage.`, metrics, relatedWorkoutIds };
+    return { status: "pass", reason: `Long run is ${Math.round(percent)}% of the week.`, metrics, relatedWorkoutIds };
   }
   if (percent <= limit * LIMIT_WARNING_TOLERANCE) {
     return {
       status: "warning",
-      reason: `Long run is ${Math.round(percent)}% of the week, just over the ${formatNumber(limit)}% limit.`,
+      reason: `Long run is ${Math.round(percent)}% of the week, just over.`,
       metrics,
       relatedWorkoutIds
     };
   }
   return {
     status: "fail",
-    reason: `Long run is ${Math.round(percent)}% of the weekly mileage; limit is ${formatNumber(limit)}%.`,
+    reason: `Long run is ${Math.round(percent)}% of the week.`,
     metrics,
     relatedWorkoutIds
   };
-}
-
-function evaluateLongRunScheduled(week: TrainingWeek, today: string, basis: EvaluationBasis): PartialEvaluation {
-  if (isRaceWeek(week)) {
-    return { status: "not_applicable", reason: "Race week — the race replaces the long run." };
-  }
-
-  if (basis === "actual") {
-    const longest = longestActualRun(week);
-    if (!longest || week.actualMileage <= 0) {
-      return { status: "fail", reason: "No long run completed this week." };
-    }
-    const share = longest.distance / week.actualMileage;
-    if (share >= ACTUAL_LONG_RUN_MIN_SHARE) {
-      return {
-        status: "pass",
-        reason: `${longest.title} · ${formatNumber(longest.distance)} mi.`,
-        metrics: `Long run ${formatNumber(longest.distance)} mi`
-      };
-    }
-    return {
-      status: "fail",
-      reason: `Longest run was ${formatNumber(longest.distance)} mi (${Math.round(share * 100)}% of the week) — no true long run completed.`
-    };
-  }
-
-  const longRun = plannedLongRunWorkout(week);
-  if (longRun) {
-    const distance = longRun.plannedDistance ?? 0;
-    return {
-      status: "pass",
-      reason: distance > 0 ? `${longRun.title} · ${formatNumber(distance)} mi.` : `${longRun.title} is on the schedule.`,
-      metrics: distance > 0 ? `Long run ${formatNumber(distance)} mi` : undefined,
-      relatedWorkoutIds: [longRun.id]
-    };
-  }
-  const plannedRuns = week.workouts.filter((workout) => workout.sport === "run");
-  if (plannedRuns.length < MIN_RUNS_FOR_LONG_RUN_SHARE) {
-    return {
-      status: "pending",
-      reason: "The week is still taking shape — add the remaining runs before checking for a long run."
-    };
-  }
-  if (week.weekStartDate > today) {
-    return { status: "warning", reason: "No long run scheduled yet — there is still time to add one." };
-  }
-  return { status: "fail", reason: "No long run on the schedule this week." };
 }
 
 function evaluateDownWeekRhythm(input: RuleWeekInput): PartialEvaluation {
@@ -495,7 +442,7 @@ function evaluateDownWeekRhythm(input: RuleWeekInput): PartialEvaluation {
   if (isDownWeek) {
     return {
       status: "pass",
-      reason: "Down week — reduced load as scheduled.",
+      reason: "Down week.",
       metrics: rhythmMetrics(summary, cadence)
     };
   }
@@ -510,13 +457,13 @@ function evaluateDownWeekRhythm(input: RuleWeekInput): PartialEvaluation {
   if (weekIndex % cadence === 0) {
     return {
       status: "warning",
-      reason: `Every ${ordinal(cadence)} week of ${phaseLabel} should be a down week; this one is not.`,
+      reason: `Should be a down week (every ${ordinal(cadence)} week of ${phaseLabel}).`,
       metrics: rhythmMetrics(summary, cadence)
     };
   }
   return {
     status: "not_applicable",
-    reason: `Regular week — a down week lands every ${ordinal(cadence)} week of ${phaseLabel}.`,
+    reason: "Regular week.",
     metrics: rhythmMetrics(summary, cadence)
   };
 }
@@ -584,7 +531,7 @@ function planRuleForPhaseGoal(goal: RecurringGoal): PlanRule | null {
   return {
     id: `${kind}-${goal.id}`,
     kind,
-    label: goal.label,
+    label: savedGoalSentence(goal),
     goalType: goal.goalType,
     category: goal.category,
     metricKey,
@@ -596,6 +543,20 @@ function planRuleForPhaseGoal(goal: RecurringGoal): PlanRule | null {
 }
 
 function recurringGoalMetric(goal: RecurringGoal): WeekGoalMetric | null {
+  return inferGoalMetric(goal);
+}
+
+type MetricShape = {
+  metricKey?: WeekGoalMetric | null;
+  category: WeekGoalCategory;
+  unit: string;
+};
+
+/**
+ * The metric a goal measures. Legacy goals saved without a metric key are identified by shape,
+ * so a long-run distance target is never mistaken for the long-run share limit.
+ */
+export function inferGoalMetric(goal: MetricShape): WeekGoalMetric | null {
   if (goal.metricKey) {
     return goal.metricKey;
   }
@@ -608,7 +569,14 @@ function recurringGoalMetric(goal: RecurringGoal): WeekGoalMetric | null {
   if (goal.category === "long_run" && goal.unit === "percent") {
     return "long_run_share";
   }
+  if (goal.category === "long_run" && ["mi", "km"].includes(goal.unit)) {
+    return "longest_run_distance";
+  }
   return null;
+}
+
+export function goalMeasuresRule(goal: MetricShape, rule: Pick<PlanRule, "metricKey">) {
+  return rule.metricKey !== null && inferGoalMetric(goal) === rule.metricKey;
 }
 
 function phaseName(phase: MesocyclePhase) {
@@ -633,7 +601,7 @@ function findOverrideGoal(rule: PlanRule, week: TrainingWeek): WeekGoal | null {
   return (
     week.goals.find(
       (goal) =>
-        (goal.metricKey === rule.metricKey || (!goal.metricKey && goal.category === rule.category)) &&
+        goalMeasuresRule(goal, rule) &&
         (goal.status === "waived" || !goal.isEnabled)
     ) ?? null
   );
@@ -646,7 +614,7 @@ function effectiveThreshold(rule: PlanRule, week: TrainingWeek): { threshold: nu
     (goal) =>
       goal.isEnabled &&
       goal.source === "manual" &&
-      (goal.metricKey === rule.metricKey || (!goal.metricKey && goal.category === rule.category)) &&
+      goalMeasuresRule(goal, rule) &&
       goal.evaluationMode === (rule.kind === "rest_days" ? "at_least" : "at_most") &&
       (rule.kind !== "long_run_percent" || goal.unit === "percent")
   );
@@ -667,13 +635,6 @@ function withNote(metrics: string, note: string | null) {
 
 export function isUnplannedWeek(week: TrainingWeek) {
   return week.workouts.length === 0 && week.plannedMileage <= 0;
-}
-
-function isRaceWeek(week: TrainingWeek) {
-  return (
-    week.purpose === "race_week" ||
-    week.workouts.some((workout) => workout.workoutType === "race" || workout.intensityCategory === "race")
-  );
 }
 
 function isQualityWorkout(workout: Workout) {

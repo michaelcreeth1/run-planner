@@ -44,21 +44,6 @@ export type GoalCardViewModel = {
   editable?: boolean;
 };
 
-export type GuardrailWarningViewModel = {
-  id: string;
-  label: string;
-  detail: string;
-  severity: "info" | "warning" | "danger";
-};
-
-export type CompactWeekStatViewModel = {
-  label: string;
-  value: string;
-  detail?: string;
-  severity?: DisplaySeverity;
-  outcome?: "hit" | "missed";
-};
-
 export type WeekProgressViewModel = {
   completedMiles: number;
   scheduledMiles: number;
@@ -67,6 +52,8 @@ export type WeekProgressViewModel = {
   deltaMiles: number | null;
   progressPercent: number | null;
   completedSessions: number;
+  /** Planned sessions other than rest, so a week of strength or mobility still reads as planned. */
+  scheduledSessions: number;
 };
 
 export type WeekCommandCenterViewModel = {
@@ -76,20 +63,10 @@ export type WeekCommandCenterViewModel = {
   mode: WeekMode;
   modeLabel: string;
   purposeTag: string;
-  purpose?: string;
   narrative: string;
   isUnplanned: boolean;
-  primarySummary: string;
-  secondarySummary?: string;
   actionButtons: WeekActionViewModel[];
   goalCards: GoalCardViewModel[];
-  primaryGoalCards: GoalCardViewModel[];
-  detailGoalCards: GoalCardViewModel[];
-  guardrailWarnings: GuardrailWarningViewModel[];
-  guardrailDetails: GuardrailWarningViewModel[];
-  notesDetail?: string;
-  detailSummary: string;
-  compactStats?: CompactWeekStatViewModel[];
   progress: WeekProgressViewModel;
 };
 
@@ -126,7 +103,6 @@ export function buildWeekCommandCenterViewModel({
   const mode = getWeekMode(week.weekStartDate, week.weekEndDate, today);
   const evaluationsByGoal = new Map(week.goalEvaluations.map((evaluation) => [evaluation.goalId, evaluation]));
   const achievementGoals = week.goals.filter((goal) => goal.isEnabled && goal.goalType === "achievement");
-  const guardrailGoals = week.goals.filter((goal) => goal.isEnabled && goal.goalType === "guardrail");
   const goalCards = buildGoalCards({
     achievementGoals,
     evaluationsByGoal,
@@ -134,11 +110,6 @@ export function buildWeekCommandCenterViewModel({
     today,
     week
   });
-  const primaryGoalCards = goalCards.filter((card) => isPrimaryGoalCard(card.id));
-  const detailGoalCards = goalCards.filter((card) => !isPrimaryGoalCard(card.id));
-  const guardrailWarnings = buildGuardrailWarnings(guardrailGoals, evaluationsByGoal);
-  const guardrailDetails = buildGuardrailDetails(guardrailGoals, evaluationsByGoal);
-  const compactStats = buildCompactStats(week, goalCards, mode, today);
   const isUnplanned = isUnplannedWeek(week);
 
   return {
@@ -146,28 +117,12 @@ export function buildWeekCommandCenterViewModel({
     weekEndDate: week.weekEndDate,
     title: formatWeekRange(week.weekStartDate, week.weekEndDate),
     mode,
-    modeLabel: week.reviewedAt
-      ? "Reviewed"
-      : isUnplanned && mode === "review"
-        ? "Empty week"
-        : isUnplanned
-          ? "Not planned yet"
-          : modeLabel(mode),
+    modeLabel: modeLabel(mode),
     purposeTag: buildPurposeTag(week, isUnplanned),
-    purpose: buildPurpose(week, goalCards),
-    narrative: buildNarrative(week, goalCards, mode, today, isUnplanned),
+    narrative: buildNarrative(week),
     isUnplanned,
-    primarySummary: buildPrimarySummary(week, goalCards, mode, today),
-    secondarySummary: buildSecondarySummary(week, mode, today),
     actionButtons: buildActions(mode, week),
     goalCards,
-    primaryGoalCards,
-    detailGoalCards,
-    guardrailWarnings,
-    guardrailDetails,
-    notesDetail: week.notes.trim() || undefined,
-    detailSummary: buildDetailSummary(detailGoalCards, guardrailDetails),
-    compactStats,
     progress: buildWeekProgress(week, goalCards, mode, today)
   };
 }
@@ -186,7 +141,7 @@ function buildWeekProgress(
         ? remainingPlannedMileage(week, today)
         : 0;
   const projectedMiles = mode === "planning" ? scheduledMiles : completedMiles + scheduledMiles;
-  const targetMiles = week.targetMileage ?? mileageTarget(goalCards) ?? null;
+  const targetMiles = explicitMileageTarget(week);
   const deltaMiles = targetMiles === null ? null : projectedMiles - targetMiles;
 
   return {
@@ -199,7 +154,8 @@ function buildWeekProgress(
       targetMiles && targetMiles > 0
         ? Math.min(100, Math.max(0, (completedMiles / targetMiles) * 100))
         : null,
-    completedSessions: completedSessionCount(week)
+    completedSessions: completedSessionCount(week),
+    scheduledSessions: week.workouts.filter((workout) => workout.sport !== "rest").length
   };
 }
 
@@ -334,175 +290,10 @@ function buildInformationalLongRunCard(
   };
 }
 
-function buildGuardrailWarnings(
-  guardrailGoals: WeekGoal[],
-  evaluationsByGoal: Map<string, WeekGoalEvaluation>
-): GuardrailWarningViewModel[] {
-  const warnings: GuardrailWarningViewModel[] = [];
-
-  guardrailGoals.forEach((goal) => {
-      const evaluation = evaluationsByGoal.get(goal.id);
-      if (!evaluation || !["warning", "danger"].includes(evaluation.guardrailStatus ?? "")) {
-      return;
-      }
-    warnings.push({
-        id: goal.id,
-        label: cleanGoalLabel(goal),
-        detail: userFacingExplanation(evaluation.detail || evaluation.summary, goal),
-        severity: evaluation.guardrailStatus as "warning" | "danger"
-    });
-  });
-
-  return warnings;
-}
-
-function buildGuardrailDetails(
-  guardrailGoals: WeekGoal[],
-  evaluationsByGoal: Map<string, WeekGoalEvaluation>
-): GuardrailWarningViewModel[] {
-  return guardrailGoals.map((goal) => {
-    const evaluation = evaluationsByGoal.get(goal.id);
-    const severity =
-      evaluation?.guardrailStatus === "danger" ? "danger" : evaluation?.guardrailStatus === "warning" ? "warning" : "info";
-    return {
-      id: goal.id,
-      label: cleanGoalLabel(goal),
-      detail: userFacingExplanation(evaluation?.detail || evaluation?.summary || goal.description, goal),
-      severity
-    };
-  });
-}
-
-function buildDetailSummary(detailGoalCards: GoalCardViewModel[], guardrailDetails: GuardrailWarningViewModel[]) {
-  const warnings = guardrailDetails.filter((guardrail) => guardrail.severity !== "info").length;
-  const pieces = [];
-  if (detailGoalCards.length) {
-    pieces.push(`${detailGoalCards.length} more goal${detailGoalCards.length === 1 ? "" : "s"}`);
-  }
-  if (guardrailDetails.length) {
-    pieces.push(warnings ? `${warnings} limit warning${warnings === 1 ? "" : "s"}` : "limits clear");
-  }
-  return pieces.join(" · ") || "Goal details";
-}
-
-function buildCompactStats(
-  week: TrainingWeek,
-  goalCards: GoalCardViewModel[],
-  mode: WeekMode,
-  today: string
-): CompactWeekStatViewModel[] {
-  const mileage = goalCards.find((card) => card.id === "mileage");
-  const quality = goalCards.find((card) => card.id === "quality");
-  const longRun = goalCards.find((card) => card.id === "long_run");
-  const recovery = goalCards.find((card) => card.id === "recovery");
-
-  if (mode === "planning") {
-    const hasPlannedSessions = week.workouts.length > 0;
-    return [
-      {
-        label: "Mileage",
-        value:
-          week.targetMileage !== null
-            ? `${formatNumber(week.plannedMileage)} / ${formatNumber(week.targetMileage)} mi planned`
-            : mileage?.primaryValue ?? `${formatNumber(week.plannedMileage)} mi planned`,
-        severity: mileage?.severity
-      },
-      {
-        label: "Quality",
-        value: quality?.primaryValue ?? `${plannedHardDayCount(week)} hard days`,
-        detail: quality ? `${quality.statusLabel}: ${quality.explanation}` : undefined,
-        severity: quality?.severity
-      },
-      {
-        label: "Long run",
-        value: longRun?.primaryValue ?? "Not planned",
-        detail: longRun ? `${longRun.statusLabel}: ${longRun.explanation}` : undefined,
-        severity: longRun?.severity
-      },
-      {
-        label: "Recovery",
-        value: recovery?.primaryValue ?? (hasPlannedSessions ? formatRestDays(plannedRestDays(week), "planned") : "Not planned yet"),
-        detail: recovery ? `${recovery.statusLabel}: ${recovery.explanation}` : undefined,
-        severity: recovery?.severity
-      }
-    ];
-  }
-
-  if (mode === "execution") {
-    const actual = mileage?.actualValue ?? completedMileage(week);
-    const projected = mileage?.projectedValue ?? Math.max(actual, week.plannedMileage);
-    return [
-      {
-        label: "Mileage",
-        value: `${formatNumber(actual)} / ${formatNumber(projected)} mi`,
-        detail: "done / projected",
-        severity: mileage?.severity
-      },
-      {
-        label: "Quality",
-        value: quality?.statusLabel ?? `${plannedHardDayCount(week)} hard`,
-        detail: quality?.explanation,
-        severity: quality?.severity
-      },
-      {
-        label: "Long run",
-        value: longRun?.primaryValue ?? deriveLongRun(week, mode, today).summary,
-        detail: longRun ? `${longRun.statusLabel}: ${longRun.explanation}` : undefined,
-        severity: longRun?.severity
-      },
-      {
-        label: "Recovery",
-        value: recovery?.statusLabel ?? (week.workouts.length ? formatRestDays(plannedRestDays(week), "planned") : "Not planned yet"),
-        detail: recovery?.explanation,
-        severity: recovery?.severity
-      }
-    ];
-  }
-
-  return [
-    {
-      label: "Mileage",
-      value: mileage?.primaryValue ?? `${formatNumber(completedMileage(week))} mi`,
-      detail: mileage ? `${mileage.statusLabel}: ${mileage.explanation}` : undefined,
-      severity: mileage?.severity,
-      outcome: reviewOutcomeForGoal(mileage)
-    },
-    {
-      label: "Quality",
-      value: quality?.primaryValue ?? `${actualHardDayCount(week)} hard days`,
-      detail: quality ? `${quality.statusLabel}: ${quality.explanation}` : undefined,
-      severity: quality?.severity,
-      outcome: reviewOutcomeForGoal(quality)
-    },
-    {
-      label: "Long run",
-      value: longRun?.primaryValue ?? deriveLongRun(week, mode, today).summary,
-      detail: longRun ? `${longRun.statusLabel}: ${longRun.explanation}` : undefined,
-      severity: longRun?.severity,
-      outcome: reviewOutcomeForGoal(longRun)
-    },
-    {
-      label: "Recovery",
-      value:
-        recovery?.primaryValue ??
-        (hasRecordedTraining(week) ? formatRestDays(actualRestDays(week), "completed") : "Not planned"),
-      detail: recovery ? `${recovery.statusLabel}: ${recovery.explanation}` : undefined,
-      severity: recovery?.severity,
-      outcome: reviewOutcomeForGoal(recovery)
-    }
-  ];
-}
-
-function reviewOutcomeForGoal(goal: GoalCardViewModel | undefined): CompactWeekStatViewModel["outcome"] {
-  if (!goal) {
-    return undefined;
-  }
-  return ["achieved", "on_track"].includes(goal.status) ? "hit" : "missed";
-}
-
+// Empty when no purpose exists: the planner has no purpose picker, so "not set" would only nag.
 function buildPurposeTag(week: TrainingWeek, isUnplanned: boolean) {
   if (isUnplanned) {
-    return "Purpose not set";
+    return "";
   }
   if (typeof week.purpose === "string" && week.purpose.length > 0) {
     return purposeLabel(week);
@@ -510,159 +301,48 @@ function buildPurposeTag(week: TrainingWeek, isUnplanned: boolean) {
   if (week.notes.trim()) {
     return "Custom";
   }
-  return "Purpose not set";
+  return "";
 }
 
-function buildNarrative(
-  week: TrainingWeek,
-  goalCards: GoalCardViewModel[],
-  mode: WeekMode,
-  today: string,
-  isUnplanned: boolean
-) {
-  if (isUnplanned) {
-    return "Start from the prior week, choose a purpose, review proposed goals, then save the plan.";
-  }
-
-  if (week.notes.trim()) {
-    return week.notes.trim();
-  }
-
-  if (hasStructuredPlanContext(week) && week.purpose !== "custom") {
-    if (week.targetMileage === null) {
-      return "";
-    }
-
-    const pieces = [`${purposeLabel(week)} week around ${formatNumber(week.targetMileage)} miles.`];
-    if (week.targetLongRunDistance !== null) {
-      pieces.push(`Long run near ${formatNumber(week.targetLongRunDistance)} miles.`);
-    }
-    return pieces.join(" ");
-  }
-
-  const qualityCount = plannedHardDayCount(week);
-  const qualitySentence =
-    qualityCount === 0
-      ? "Keep intensity light"
-      : qualityCount === 1
-      ? "One quality session"
-      : `${qualityCount} quality sessions`;
-  const longRun = deriveLongRun(week, mode, today);
-
-  if (mode === "planning") {
-    const miles = week.plannedMileage > 0 ? `${formatNumber(week.plannedMileage)} miles` : "Set the weekly load";
-    const longRunSentence = longRun.distance > 0 ? `Long run near ${formatNumber(longRun.distance)} miles.` : "Long run is not set yet.";
-    return `${miles}. ${qualitySentence}. ${longRunSentence}`;
-  }
-
-  if (mode === "execution") {
-    const nextKeyWorkout = upcomingKeyWorkout(week, today);
-    return nextKeyWorkout
-      ? `Next key session: ${nextKeyWorkout.title} on ${formatWeekday(nextKeyWorkout.plannedDate)}.`
-      : "No key session remains on the plan.";
-  }
-
-  const achieved = goalCards.filter((card) => card.status === "achieved").length;
-  const missed = goalCards.filter((card) => ["missed", "exceeded", "at_risk"].includes(card.status));
-  const outcome = missed.length
-    ? `${missed.map((card) => `${card.label} ${card.statusLabel.toLowerCase()}`).join(". ")}.`
-    : "Primary goals were handled.";
-  return `${formatNumber(completedMileage(week))} mi completed. ${achieved} / ${goalCards.length} goals achieved. ${outcome}`;
+/** Only the runner's own notes for the week; a generated sentence would just restate the numbers. */
+function buildNarrative(week: TrainingWeek) {
+  return week.notes.trim();
 }
 
-function buildPurpose(week: TrainingWeek, goalCards: GoalCardViewModel[]) {
-  if (hasStructuredPlanContext(week) && week.purpose !== "custom") {
-    return `${purposeLabel(week)} week${week.targetMileage ? ` around ${formatNumber(week.targetMileage)} planned miles` : ""}.`;
+/**
+ * A mileage target the runner (or their plan) chose. Goals derived from the schedule only restate
+ * the schedule, so treating them as a target would always read "On target".
+ */
+export function explicitMileageTarget(week: Pick<TrainingWeek, "goals" | "targetMileage">): number | null {
+  if (week.targetMileage !== null) {
+    return week.targetMileage;
   }
-
-  if (week.notes.trim()) {
-    return week.notes.trim();
-  }
-
-  const mileage = goalCards.find((card) => card.id === "mileage");
-  const quality = goalCards.find((card) => card.id === "quality");
-  if (mileage && quality) {
-    return `Build the week around ${intentValueForCard(mileage)} and ${intentValueForCard(quality)}.`;
-  }
-  if (mileage) {
-    return `Build the week around ${intentValueForCard(mileage)}.`;
-  }
-  return undefined;
-}
-
-function buildPrimarySummary(
-  week: TrainingWeek,
-  goalCards: GoalCardViewModel[],
-  mode: WeekMode,
-  today: string
-) {
-  if (mode === "planning") {
-    const target = week.targetMileage ?? mileageTarget(goalCards) ?? week.plannedMileage;
-    return `${formatNumber(week.plannedMileage)} scheduled · ${formatNumber(target)} mi target`;
-  }
-
-  if (mode === "execution") {
-    const completed = completedMileage(week);
-    const remaining = remainingPlannedMileage(week, today);
-    const projected = completed + remaining;
-    const target = week.targetMileage ?? mileageTarget(goalCards) ?? week.plannedMileage;
-    const pending = (week.performedSessions ?? []).some(
-      (session) => session.recordings.length > 0 && session.outcome === "unresolved"
-    );
-    const sessions = completedSessionCount(week);
-    return `${formatNumber(completed)} mi completed + ${formatNumber(remaining)} mi remaining = ${formatNumber(projected)} mi projected · ${formatNumber(target)} mi target · ${sessions} completed session${sessions === 1 ? "" : "s"}${pending ? " · pending one workout match" : ""}`;
-  }
-
-  const target = week.targetMileage ?? mileageTarget(goalCards) ?? week.plannedMileage;
-  return `${formatNumber(completedMileage(week))} mi completed · ${formatNumber(target)} mi target`;
-}
-
-function mileageTarget(goalCards: GoalCardViewModel[]) {
-  return goalCards.find((card) => card.id === "mileage")?.targetValue;
-}
-
-function buildSecondarySummary(week: TrainingWeek, mode: WeekMode, today: string) {
-  const nextKeyWorkout = upcomingKeyWorkout(week, today);
-  if (mode === "planning") {
-    return "Week intent sets the target; the board below is the implementation.";
-  }
-  if (mode === "execution") {
-    return nextKeyWorkout
-      ? `Next key session: ${nextKeyWorkout.title} on ${formatWeekday(nextKeyWorkout.plannedDate)}.`
-      : "No key session remains on the plan.";
-  }
-  return "Review outcomes against the intent, not just the activity totals.";
+  const goal = week.goals.find(
+    (candidate) =>
+      candidate.isEnabled &&
+      candidate.goalType === "achievement" &&
+      candidate.category === "mileage" &&
+      candidate.source !== "workouts"
+  );
+  return goal ? goal.targetValue ?? goal.minAcceptable ?? goal.maxAcceptable ?? null : null;
 }
 
 function buildActions(mode: WeekMode, week: TrainingWeek): WeekActionViewModel[] {
-  if (mode === "execution") {
-    return week.workouts.length > 0
-      ? [{ id: "adjust_rest", label: "Adjust week", variant: "primary", icon: "calendar" }]
-      : [{ id: "plan_week", label: "Plan week", variant: "primary", icon: "calendar" }];
+  // Past weeks are done: the week page itself is the look back, so there is nothing to act on.
+  if (mode === "review") {
+    return [];
   }
-
-  if (mode === "planning") {
-    const hasScheduledPlan =
-      week.workouts.length > 0 ||
-      week.goals.length > 0 ||
-      week.notes.trim().length > 0;
-    return [
-      {
-        id: hasScheduledPlan ? "edit_plan" : "plan_week",
-        label: hasScheduledPlan ? "Edit plan" : "Plan week",
-        variant: "primary",
-        icon: "calendar"
-      }
-    ];
-  }
-
-  if (isUnplannedWeek(week)) {
-    return week.reviewedAt
-      ? [{ id: "review_week", label: "Review week", variant: "primary", icon: "check" }]
-      : [{ id: "skip_review", label: "Close empty week", variant: "primary", icon: "check" }];
-  }
-
-  return [{ id: "review_week", label: "Review week", variant: "primary", icon: "check" }];
+  const hasScheduledPlan =
+    week.workouts.length > 0 ||
+    (mode === "planning" && (week.goals.length > 0 || week.notes.trim().length > 0));
+  return [
+    {
+      id: hasScheduledPlan ? "edit_week" : "plan_week",
+      label: hasScheduledPlan ? "Edit week" : "Plan week",
+      variant: "primary",
+      icon: "calendar"
+    }
+  ];
 }
 
 function hasStructuredPlanContext(week: TrainingWeek) {
@@ -900,22 +580,7 @@ function modeLabel(mode: WeekMode) {
   if (mode === "execution") {
     return "This week";
   }
-  return "Needs review";
-}
-
-function intentValueForCard(card: GoalCardViewModel) {
-  if (card.id === "mileage") {
-    const match = card.primaryValue.match(/(?:\/\s*)?(\d+(\.\d+)?)\s*mi/);
-    return match ? `${match[1]} mi` : card.primaryValue.replace(" planned", "");
-  }
-  if (card.id === "quality") {
-    const match = card.primaryValue.match(/(?:\/\s*)?(\d+(\.\d+)?)\s*hard/);
-    const value = match ? Number(match[1]) : null;
-    if (value !== null) {
-      return `${formatNumber(value)} hard day${value === 1 ? "" : "s"}`;
-    }
-  }
-  return card.primaryValue.replace(" planned", "");
+  return "";
 }
 
 function goalLabel(goal: WeekGoal) {
@@ -1176,23 +841,8 @@ function actualTrainingDates(week: TrainingWeek) {
   return [...sessionDates, ...ungroupedActivityDates];
 }
 
-function hasRecordedTraining(week: TrainingWeek) {
-  return actualTrainingDates(week).length > 0;
-}
-
-function formatRestDays(count: number, suffix: "planned" | "completed") {
-  if (count <= 0) {
-    return suffix === "planned" ? "No rest planned" : "No rest days";
-  }
-  return `${count} rest day${count === 1 ? "" : "s"} ${suffix}`;
-}
-
 function keyWorkoutForGoal(week: TrainingWeek, today: string) {
   return week.workouts.find((workout) => isQualityWorkout(workout) && workout.plannedDate >= today) ?? week.workouts.find(isQualityWorkout);
-}
-
-function upcomingKeyWorkout(week: TrainingWeek, today: string) {
-  return week.workouts.find((workout) => isQualityWorkout(workout) && workout.plannedDate >= today);
 }
 
 function isQualityWorkout(workout: Workout) {
@@ -1215,10 +865,6 @@ function isWithinRange(value: number, goal: WeekGoal) {
 
 function goalOrder(id: string) {
   return ["mileage", "quality", "long_run", "recovery", "sessions", "strength", "custom"].indexOf(id);
-}
-
-function isPrimaryGoalCard(id: string) {
-  return ["mileage", "quality", "long_run", "recovery"].includes(id);
 }
 
 function formatWeekRange(start: string, end: string) {

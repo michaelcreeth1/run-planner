@@ -42,7 +42,7 @@ function fieldToNumber(value: string): number | null {
   return Number.isFinite(parsed) ? parsed : null;
 }
 
-function inferLegacyMetric(goal: RecurringGoal): WeekGoalMetric | "" {
+function inferLegacyMetric(goal: Pick<RecurringGoal, "category" | "unit">): WeekGoalMetric | "" {
   const key = `${goal.category}:${goal.unit}`;
   const mapping: Record<string, WeekGoalMetric> = {
     "mileage:mi": "weekly_run_distance",
@@ -57,7 +57,17 @@ function inferLegacyMetric(goal: RecurringGoal): WeekGoalMetric | "" {
   return mapping[key] ?? "";
 }
 
-export function goalToDraft(goal: RecurringGoal): GoalDraft {
+/** The fields a saved goal is worded and edited from; standing goals and a week's own goals both have them. */
+export type SavedGoalFields = Pick<
+  RecurringGoal,
+  "id" | "category" | "unit" | "label" | "evaluationMode" | "targetValue" | "minAcceptable" | "maxAcceptable"
+> & {
+  metricKey?: WeekGoalMetric | null;
+  notes?: string;
+  mesocyclePhase?: MesocyclePhase | null;
+};
+
+export function goalToDraft(goal: SavedGoalFields): GoalDraft {
   const singleValue =
     goal.evaluationMode === "at_least"
       ? goal.minAcceptable ?? goal.targetValue
@@ -73,7 +83,7 @@ export function goalToDraft(goal: RecurringGoal): GoalDraft {
     value: numberToField(singleValue),
     minValue: numberToField(goal.minAcceptable),
     maxValue: numberToField(goal.maxAcceptable),
-    notes: goal.notes,
+    notes: goal.notes ?? "",
     mesocyclePhase: goal.mesocyclePhase ?? ""
   };
 }
@@ -107,7 +117,7 @@ export function derivedGoalType(draft: GoalDraft): WeekGoalType {
   return draft.evaluationMode === "at_most" ? "guardrail" : "achievement";
 }
 
-export function goalValueUnit(metric: GoalMetricDefinition, value: string): string {
+export function goalValueUnit(metric: Pick<GoalMetricDefinition, "unit">, value: string): string {
   const singular = Number(value) === 1;
   switch (metric.unit) {
     case "mi":
@@ -123,7 +133,7 @@ export function goalValueUnit(metric: GoalMetricDefinition, value: string): stri
   }
 }
 
-function thresholdPhrase(draft: GoalDraft, metric: GoalMetricDefinition): string {
+function thresholdPhrase(draft: GoalDraft, metric: SentenceMetric): string {
   if (draft.evaluationMode === "range") {
     if (!draft.minValue || !draft.maxValue) {
       return "needs a range";
@@ -148,7 +158,10 @@ function thresholdPhrase(draft: GoalDraft, metric: GoalMetricDefinition): string
     : `${condition} ${draft.value} ${suffix}`;
 }
 
-export function goalSentence(draft: GoalDraft, metric: GoalMetricDefinition): string {
+type SentenceMetric = Pick<GoalMetricDefinition, "key" | "label" | "unit">;
+
+/** The one wording for a goal, used wherever it appears: goal lists, week checks and the goal grid. */
+export function goalSentence(draft: GoalDraft, metric: SentenceMetric): string {
   const isIncomplete =
     draft.evaluationMode === "range"
       ? !draft.minValue || !draft.maxValue
@@ -161,27 +174,40 @@ export function goalSentence(draft: GoalDraft, metric: GoalMetricDefinition): st
     draft.evaluationMode === "at_most" &&
     Number(draft.value) === 0
   ) {
-    return "Avoid back-to-back hard days";
+    return "No back-to-back hard days";
   }
   const phrase = thresholdPhrase(draft, metric);
+  const opening = phrase.charAt(0).toUpperCase() + phrase.slice(1);
   switch (metric.key) {
     case "weekly_run_distance":
       return `Run ${phrase}`;
     case "training_session_count":
-      return `Complete ${phrase}`;
+      return opening;
     case "longest_run_distance":
-      return `Keep the longest run ${phrase}`;
+      return `Long run ${phrase}`;
     case "hard_training_day_count":
-      return `Schedule ${phrase} of hard training`;
+      return `${opening.replace(/ days?$/, "")} hard ${Number(draft.value || draft.maxValue) === 1 ? "day" : "days"}`;
     case "rest_day_count":
-      return `Keep ${phrase} of rest`;
+      return `${opening.replace(/ days?$/, "")} rest ${Number(draft.value || draft.maxValue) === 1 ? "day" : "days"}`;
     case "strength_session_count":
-      return `Complete ${phrase} of strength or mobility`;
+      return `${opening.replace(/ sessions?$/, "")} strength or mobility ${Number(draft.value || draft.maxValue) === 1 ? "session" : "sessions"}`;
     case "long_run_share":
-      return `Keep the long run ${phrase} of weekly distance`;
+      return `Long run ${phrase} of the week`;
     default:
       return `${metric.label}: ${phrase}`;
   }
+}
+
+/**
+ * A saved goal's wording, built from what it measures rather than the label stored when it was created,
+ * so a goal reads the same on every page. Goals with no known metric keep their stored label.
+ */
+export function savedGoalSentence(goal: SavedGoalFields): string {
+  const draft = goalToDraft(goal);
+  if (!draft.metricKey) {
+    return goal.label;
+  }
+  return goalSentence(draft, { key: draft.metricKey, label: goal.label, unit: goal.unit });
 }
 
 export function goalDraftError(

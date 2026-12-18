@@ -8,7 +8,7 @@ from sqlalchemy import select
 from app.db.session import SessionLocal
 from app.main import app
 from app.models.planning import GoalRace, TrainingPlan, TrainingWeek
-from app.services import planning
+from app.services import planning, plans
 
 
 def login(client: TestClient, username: str = "michael", password: str = "test-password") -> None:
@@ -813,24 +813,182 @@ def test_race_phase_down_week_flag_updates_when_purpose_text_is_unchanged() -> N
         assert saved_final_week.json()["isDownWeek"] is True
 
 
-def test_overlapping_active_plans_are_rejected() -> None:
+def plan_week_targets(plan: dict) -> list[tuple]:
+    return [
+        (
+            week["weekStartDate"],
+            week["mesocyclePhase"],
+            week["targetMileage"],
+            week["targetLongRunDistance"],
+            week["isDownWeek"],
+        )
+        for week in plan["weekSummaries"]
+    ]
+
+
+def test_new_plan_ends_the_plan_it_overlaps_and_keeps_its_earlier_weeks(monkeypatch) -> None:
+    with TestClient(app) as client:
+        login(client)
+        race = client.post(
+            "/api/goal-races",
+            json={"name": "Spring half", "raceDate": "2099-03-29", "distance": "half_marathon"},
+        )
+        assert race.status_code == 201
+        first = client.post(
+            "/api/plans",
+            json=make_plan_payload(
+                start_date="2099-03-02", end_date="2099-03-29", goal_race_id=race.json()["id"]
+            ),
+        )
+        assert first.status_code == 201
+        original = first.json()
+        monkeypatch.setattr(
+            planning, "today_for_timezone", lambda _timezone_name, now=None: date(2099, 3, 4)
+        )
+
+        replacement_payload = make_plan_payload(
+            name="Another build", start_date="2099-03-09", end_date="2099-04-05"
+        )
+        assert client.post("/api/plans/preview", json=replacement_payload).status_code == 200
+        replacement = client.post("/api/plans", json=replacement_payload)
+        assert replacement.status_code == 201
+
+        ended = client.get(f"/api/plans/{original['id']}").json()
+        assert ended["status"] == "active"
+        assert ended["endDate"] == "2099-03-08"
+        assert ended["goalRace"] is None
+        assert [mesocycle["endDate"] for mesocycle in ended["mesocycles"]] == ["2099-03-08"]
+        # The week it keeps shows exactly the targets it had before.
+        assert plan_week_targets(ended) == plan_week_targets(original)[:1]
+        kept_week = client.get("/api/weeks/2099-03-02").json()
+        assert kept_week["mesocycleId"] == ended["mesocycles"][0]["id"]
+        new_week = client.get("/api/weeks/2099-03-09").json()
+        assert new_week["mesocycleId"] == replacement.json()["mesocycles"][0]["id"]
+        # The race itself stays.
+        assert client.get("/api/goal-races").json()[0]["id"] == race.json()["id"]
+
+
+def test_new_plan_archives_an_overlapping_plan_that_has_not_started(monkeypatch) -> None:
     with TestClient(app) as client:
         login(client)
         first = client.post(
-            "/api/plans",
-            json=make_plan_payload(start_date="2099-07-06", end_date="2099-08-02"),
+            "/api/plans", json=make_plan_payload(start_date="2099-05-04", end_date="2099-05-31")
         )
         assert first.status_code == 201
+        monkeypatch.setattr(
+            planning, "today_for_timezone", lambda _timezone_name, now=None: date(2099, 4, 22)
+        )
 
-        overlap = client.post(
+        replacement = client.post(
             "/api/plans",
             json=make_plan_payload(
-                name="Another build",
-                start_date="2099-07-13",
-                end_date="2099-08-09",
+                name="Earlier build", start_date="2099-04-27", end_date="2099-05-17"
             ),
         )
-        assert overlap.status_code == 409
+        assert replacement.status_code == 201
+
+        archived = client.get(f"/api/plans/{first.json()['id']}").json()
+        assert archived["status"] == "archived"
+        # Weeks past the new plan's end are released rather than left on the archived plan.
+        released = client.get("/api/weeks/2099-05-25").json()
+        assert released["mesocycleId"] is None
+        assert released["targetMileage"] is None
+
+
+def test_moving_a_race_leaves_the_plan_it_replaced_alone(monkeypatch) -> None:
+    with TestClient(app) as client:
+        login(client)
+        race = client.post(
+            "/api/goal-races",
+            json={"name": "Summer 10K", "raceDate": "2099-08-30", "distance": "10k"},
+        ).json()
+        first = client.post(
+            "/api/plans",
+            json=make_plan_payload(
+                start_date="2099-08-03", end_date="2099-08-30", goal_race_id=race["id"]
+            ),
+        )
+        assert first.status_code == 201
+        monkeypatch.setattr(
+            planning, "today_for_timezone", lambda _timezone_name, now=None: date(2099, 7, 22)
+        )
+        # A rebuilt plan for the same race, starting earlier, replaces the first one.
+        replacement = client.post(
+            "/api/plans",
+            json=make_plan_payload(
+                name="Rebuilt plan",
+                start_date="2099-07-27",
+                end_date="2099-08-30",
+                goal_race_id=race["id"],
+            ),
+        )
+        assert replacement.status_code == 201
+        archived = client.get(f"/api/plans/{first.json()['id']}").json()
+        assert archived["status"] == "archived"
+        assert archived["goalRace"] is None
+
+        moved = client.patch(f"/api/goal-races/{race['id']}", json={"raceDate": "2099-09-06"})
+        assert moved.status_code == 200
+
+        rebuilt = client.get(f"/api/plans/{replacement.json()['id']}").json()
+        assert rebuilt["endDate"] == "2099-09-06"
+        rebuilt_phase_ids = {mesocycle["id"] for mesocycle in rebuilt["mesocycles"]}
+        for week_start in ("2099-08-03", "2099-08-24", "2099-08-31"):
+            assert client.get(f"/api/weeks/{week_start}").json()["mesocycleId"] in rebuilt_phase_ids
+        unchanged = client.get(f"/api/plans/{first.json()['id']}").json()
+        assert unchanged["endDate"] == archived["endDate"]
+
+
+def test_new_plan_leaves_the_old_plan_untouched_when_it_cannot_be_saved(monkeypatch) -> None:
+    with TestClient(app) as client:
+        login(client)
+        first = client.post(
+            "/api/plans", json=make_plan_payload(start_date="2099-06-01", end_date="2099-06-28")
+        )
+        assert first.status_code == 201
+        original = first.json()
+        monkeypatch.setattr(
+            planning, "today_for_timezone", lambda _timezone_name, now=None: date(2099, 6, 17)
+        )
+
+        # Starting in a past week is refused, so nothing may change.
+        rejected = client.post(
+            "/api/plans",
+            json=make_plan_payload(name="Too late", start_date="2099-06-01", end_date="2099-06-28"),
+        )
+        assert rejected.status_code == 409
+        unchanged = client.get(f"/api/plans/{original['id']}").json()
+        assert unchanged["status"] == original["status"]
+        assert unchanged["endDate"] == original["endDate"]
+        assert unchanged["mesocycles"] == original["mesocycles"]
+
+
+def test_trimming_a_phase_keeps_the_targets_of_the_weeks_it_keeps() -> None:
+    mesocycle = {
+        "id": "m",
+        "name": "Build",
+        "phase": "build",
+        "start_date": date(2099, 1, 5),
+        "end_date": date(2099, 2, 15),
+        "target_mileage_start": 30.0,
+        "target_mileage_end": 40.0,
+        "long_run_start": 10.0,
+        "long_run_end": 14.0,
+        "down_week_cadence": 3,
+        "down_week_reduction_pct": 20,
+    }
+    before = plans.materialize_scaffold_weeks([mesocycle])
+    for kept_weeks in range(1, 6):
+        trimmed = {
+            **mesocycle,
+            "end_date": date(2099, 1, 5) + timedelta(days=7 * kept_weeks - 1),
+            "target_mileage_end": plans.trimmed_target_end(30.0, 40.0, 3, 6, kept_weeks),
+            "long_run_end": plans.trimmed_target_end(10.0, 14.0, 3, 6, kept_weeks),
+        }
+        after = plans.materialize_scaffold_weeks([trimmed])
+        assert [(week.target_mileage, week.target_long_run_distance) for week in after] == [
+            (week.target_mileage, week.target_long_run_distance) for week in before[:kept_weeks]
+        ]
 
 
 @pytest.mark.parametrize("today", [date(2099, 3, 16), date(2100, 1, 1)])
@@ -869,7 +1027,7 @@ def test_archiving_preserves_read_only_weeks(monkeypatch, today: date) -> None:
         assert listed[0]["status"] == "archived"
 
 
-def test_archiving_allows_replacement_but_reactivation_checks_overlap(monkeypatch) -> None:
+def test_reactivating_an_archived_plan_checks_overlap(monkeypatch) -> None:
     with TestClient(app) as client:
         login(client)
         created = client.post("/api/plans", json=make_plan_payload())
@@ -881,7 +1039,6 @@ def test_archiving_allows_replacement_but_reactivation_checks_overlap(monkeypatc
         replacement_payload = make_plan_payload(
             name="Replacement plan", start_date="2099-03-16", end_date="2099-04-12"
         )
-        assert client.post("/api/plans", json=replacement_payload).status_code == 409
 
         archived = client.patch(f"/api/plans/{original['id']}", json={"status": "archived"})
         assert archived.status_code == 200

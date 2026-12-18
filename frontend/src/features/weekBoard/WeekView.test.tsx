@@ -42,7 +42,7 @@ describe("WeekView workout completion", () => {
 
     const progress = within(screen.getByRole("region", { name: "Week progress" }));
     expect(progress.getByText("44.5 of 55 mi completed")).toBeVisible();
-    expect(progress.getByText("13 mi remaining")).toBeVisible();
+    expect(progress.getByText("13 mi to go")).toBeVisible();
     expect(progress.getByText("Projected finish 57.5 mi")).toBeVisible();
     expect(progress.getByText("2.5 mi above target")).toBeVisible();
     expect(progress.getByRole("progressbar")).toHaveAttribute("aria-valuenow", "81");
@@ -79,12 +79,11 @@ describe("WeekView workout completion", () => {
 
     const progress = within(screen.getByRole("region", { name: "Week progress" }));
     expect(progress.getByText("0 of 64 mi completed")).toBeVisible();
-    expect(progress.getByText("64 mi remaining")).toBeVisible();
+    expect(progress.getByText("64 mi to go")).toBeVisible();
     expect(progress.getByText("Projected finish 64 mi")).toBeVisible();
     expect(progress.getByText("On target")).toBeVisible();
     expect(progress.getByRole("progressbar")).toHaveAttribute("aria-valuenow", "0");
-    expect(progress.getByText("0 completed sessions").closest(".week-progress-heading")).toBeVisible();
-    expect(within(screen.getByLabelText("Week summary")).queryByText("Mileage")).not.toBeInTheDocument();
+    expect(progress.getByText("0 sessions").closest(".week-progress-heading")).toBeVisible();
   });
 
   it("keeps every one of today's sessions in the read-first schedule", async () => {
@@ -111,7 +110,8 @@ describe("WeekView workout completion", () => {
     expect(schedule.getAllByText("30 min")).toHaveLength(2);
     await user.click(schedule.getByRole("button", { name: `View ${remaining.title}` }));
     const details = within(screen.getByRole("dialog", { name: `${remaining.title} workout details` }));
-    expect(details.getByText("No additional instructions for this session.")).toBeVisible();
+    expect(details.getByText("General strength")).toBeVisible();
+    expect(details.queryByRole("heading", { name: "Instructions" })).not.toBeInTheDocument();
     expect(details.getByRole("button", { name: "Close workout details" })).toHaveClass("icon-button");
     expect(details.getByRole("button", { name: "Close" })).toHaveClass("ghost-button");
     expect(details.getByRole("button", { name: "Edit" })).toHaveClass("primary-button");
@@ -318,7 +318,9 @@ describe("WeekView workout completion", () => {
 
     const schedule = within(screen.getByRole("region", { name: "Weekly schedule" }));
     expect(schedule.getByText("Awaiting match")).toBeVisible();
-    expect(schedule.getAllByText("Review match")).toHaveLength(2);
+    // The run could be the planned easy run, so it asks; the ride had nothing planned that day, so it is just unplanned.
+    expect(schedule.getAllByText("Review match")).toHaveLength(1);
+    expect(schedule.getByText("Unplanned")).toBeVisible();
     expect(schedule.getByText("1.8 mi · 17.3 min")).toBeVisible();
     expect(schedule.queryByText("9:36/mi")).not.toBeInTheDocument();
     expect(schedule.queryByText("Missed")).not.toBeInTheDocument();
@@ -327,6 +329,103 @@ describe("WeekView workout completion", () => {
     expect(schedule.getByRole("button", { name: "Edit match" })).toBeVisible();
   });
 
+
+  it("does not ask about an extra run when the planned run is already matched", async () => {
+    const workout: Workout = {
+      ...makeWorkout(),
+      id: "run-1",
+      plannedDate: "2026-07-14",
+      title: "Easy run",
+      sport: "run",
+      workoutType: "easy",
+      intensityCategory: "easy",
+      plannedDistance: 9,
+      status: "completed_as_planned"
+    };
+    const session: PerformedSession = {
+      id: "session-1",
+      athleteAccountId: "athlete-1",
+      occurredAt: "2026-07-14T07:00:00",
+      sport: "run",
+      recordings: [{ stravaActivityId: "activity-1", contributesToTotals: true }],
+      manualDistanceMeters: null,
+      manualDurationSeconds: null,
+      plannedWorkoutId: null,
+      prescriptionRevisionId: null,
+      association: "unmatched",
+      matchProvenance: null,
+      outcome: "unresolved",
+      intensityCategory: "easy",
+      evidence: "activity_summary",
+      assessmentNote: "",
+      evidenceChanged: false,
+      version: 1,
+      totalDistanceMeters: 9 * 1609.344,
+      totalDurationSeconds: 4800
+    };
+    const rideSession: PerformedSession = {
+      ...session,
+      id: "ride-session",
+      occurredAt: "2026-07-13T07:00:00",
+      sport: "cross_training",
+      recordings: [{ stravaActivityId: "ride-activity", contributesToTotals: true }],
+      totalDistanceMeters: 1.8 * 1609.344,
+      totalDurationSeconds: 1037
+    };
+    const week: TrainingWeek = {
+      ...makeWeek(workout),
+      workouts: [workout],
+      actualActivities: [
+        {
+          id: "activity-1",
+          stravaActivityId: "strava-1",
+          name: "Morning Run",
+          sportType: "Run",
+          startDateLocal: session.occurredAt,
+          activityDate: "2026-07-14",
+          distance: 9 * 1609.344,
+          distanceMiles: 9,
+          movingTime: 4800,
+          averageHeartrate: null
+        },
+        {
+          id: "ride-activity",
+          stravaActivityId: "strava-ride",
+          name: "Morning Ride",
+          sportType: "Ride",
+          startDateLocal: rideSession.occurredAt,
+          activityDate: "2026-07-13",
+          distance: 1.8 * 1609.344,
+          distanceMiles: 1.8,
+          movingTime: 1037,
+          averageHeartrate: null
+        }
+      ],
+      performedSessions: [
+        { ...session, id: "matched-session", association: "associated", plannedWorkoutId: workout.id, outcome: "as_planned", recordings: [] },
+        session,
+        rideSession
+      ]
+    };
+    server.use(
+      http.get(new URL("/api/plans", window.location.origin).toString(), () => HttpResponse.json([])),
+      http.get(new URL("/api/default-goals", window.location.origin).toString(), () => HttpResponse.json([]))
+    );
+
+    render(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <ProfileProvider profileId="athlete-1">
+          <WeekView {...makeProps(week)} today="2026-07-15" />
+        </ProfileProvider>
+      </QueryClientProvider>
+    );
+
+    const schedule = within(screen.getByRole("region", { name: "Weekly schedule" }));
+    // The easy run already has its recording, so the shakeout is simply unplanned and nothing waits on a match.
+    expect(schedule.queryByText("Awaiting match")).not.toBeInTheDocument();
+    expect(schedule.queryByText("Review match")).not.toBeInTheDocument();
+    expect(schedule.getAllByText("Unplanned")).toHaveLength(2);
+  });
   it("does not offer manual activity completion", async () => {
     const user = userEvent.setup();
     const onOpenPlanWeek = vi.fn();
@@ -345,7 +444,7 @@ describe("WeekView workout completion", () => {
     );
 
     const weekActions = screen.getByLabelText("Week actions");
-    const adjustWeekButton = within(weekActions).getByRole("button", { name: "Adjust week" });
+    const adjustWeekButton = within(weekActions).getByRole("button", { name: "Edit week" });
     expect(adjustWeekButton).toBeVisible();
     await user.click(adjustWeekButton);
     expect(onOpenPlanWeek).toHaveBeenCalledWith(week);
@@ -365,7 +464,9 @@ describe("WeekView workout completion", () => {
     };
     server.use(
       http.get(new URL("/api/plans", window.location.origin).toString(), () => HttpResponse.json([])),
-      http.get(new URL("/api/default-goals", window.location.origin).toString(), () => HttpResponse.json([]))
+      http.get(new URL("/api/default-goals", window.location.origin).toString(), () => HttpResponse.json([
+        { id: "rest", trainingPlanId: null, athleteAccountId: "athlete-1", metricKey: "rest_day_count", category: "recovery", goalType: "guardrail", label: "At least 1 rest day", description: "", targetValue: 1, minAcceptable: 1, maxAcceptable: null, unit: "days", evaluationMode: "at_least", priority: "guardrail", notes: "", createdAt: "", updatedAt: "" }
+      ]))
     );
 
     render(
@@ -376,7 +477,7 @@ describe("WeekView workout completion", () => {
       </QueryClientProvider>
     );
 
-    const issueSummary = await screen.findByText(/^\d+ issues?$/);
+    const issueSummary = await screen.findByText(/^\d+ needs? attention$/);
     expect(issueSummary.closest("details")).not.toHaveAttribute("open");
   });
 
@@ -402,7 +503,9 @@ describe("WeekView workout completion", () => {
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     server.use(
       http.get(new URL("/api/plans", window.location.origin).toString(), () => HttpResponse.json([])),
-      http.get(new URL("/api/default-goals", window.location.origin).toString(), () => HttpResponse.json([]))
+      http.get(new URL("/api/default-goals", window.location.origin).toString(), () => HttpResponse.json([
+        { id: "rest", trainingPlanId: null, athleteAccountId: "athlete-1", metricKey: "rest_day_count", category: "recovery", goalType: "guardrail", label: "At least 1 rest day", description: "", targetValue: 1, minAcceptable: 1, maxAcceptable: null, unit: "days", evaluationMode: "at_least", priority: "guardrail", notes: "", createdAt: "", updatedAt: "" }
+      ]))
     );
 
     render(
@@ -414,7 +517,7 @@ describe("WeekView workout completion", () => {
     );
 
     await waitFor(() => expect(queryClient.isFetching()).toBe(0));
-    const checks = screen.getByText("No training-rule issues").closest("details");
+    const checks = screen.getByText("All met").closest("details");
     expect(checks).not.toHaveAttribute("open");
     expect(checks?.previousElementSibling).toHaveClass("week-command-center");
     expect(checks?.nextElementSibling).toHaveClass("week-schedule-panel");
@@ -450,9 +553,7 @@ describe("WeekView workout completion", () => {
     expect(onOpenPlanWeek).toHaveBeenCalledWith(week);
   });
 
-  it("closes an empty past week from the selected week header", async () => {
-    const user = userEvent.setup();
-    const onSkipReview = vi.fn();
+  it("shows an empty past week as done, with nothing to close or review", async () => {
     const week: TrainingWeek = {
       ...makeWeek(makeWorkout()),
       weekStartDate: "2026-07-06",
@@ -470,42 +571,14 @@ describe("WeekView workout completion", () => {
     render(
       <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
         <ProfileProvider profileId="athlete-1">
-          <WeekView {...makeProps(week)} onSkipReview={onSkipReview} />
+          <WeekView {...makeProps(week)} />
         </ProfileProvider>
       </QueryClientProvider>
     );
 
-    expect(screen.queryByLabelText("Recommended next action")).not.toBeInTheDocument();
-    await user.click(within(screen.getByLabelText("Week actions")).getByRole("button", { name: "Close empty week" }));
-
-    expect(onSkipReview).toHaveBeenCalledWith(week.id);
-  });
-
-  it("keeps the review action available after a past week was reviewed", async () => {
-    const user = userEvent.setup();
-    const onOpenPlanWeek = vi.fn();
-    const week: TrainingWeek = {
-      ...makeWeek(makeWorkout()),
-      weekStartDate: "2026-07-06",
-      weekEndDate: "2026-07-12",
-      reviewedAt: "2026-07-13T12:00:00Z",
-      weekState: "past"
-    };
-    server.use(
-      http.get(new URL("/api/plans", window.location.origin).toString(), () => HttpResponse.json([])),
-      http.get(new URL("/api/default-goals", window.location.origin).toString(), () => HttpResponse.json([]))
-    );
-
-    render(
-      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-        <ProfileProvider profileId="athlete-1">
-          <WeekView {...makeProps(week)} onOpenPlanWeek={onOpenPlanWeek} />
-        </ProfileProvider>
-      </QueryClientProvider>
-    );
-
-    await user.click(within(screen.getByLabelText("Week actions")).getByRole("button", { name: "Review week" }));
-    expect(onOpenPlanWeek).toHaveBeenCalledWith(week);
+    expect(await screen.findByText("Nothing logged.")).toBeVisible();
+    expect(screen.queryByLabelText("Week actions")).not.toBeInTheDocument();
+    expect(screen.queryByText(/review/i)).not.toBeInTheDocument();
   });
 
   it("renders an unplanned collapsed week as quiet empty days, not seven rest days", () => {
@@ -696,14 +769,10 @@ function makeProps(week: TrainingWeek): ComponentProps<typeof WeekView> {
     onJumpToThisWeek: vi.fn(),
     onLoadNewerWeeks: vi.fn(),
     onLoadOlderWeeks: vi.fn(),
-    onDismissReviewHandoff: vi.fn(),
     onOpenPlan: vi.fn(),
-    onPlanNextWeek: vi.fn(),
     onSelectTimeWeek: vi.fn(),
     onSelectWeek: vi.fn(),
-    onSkipReview: vi.fn(),
     selectedWeekStart: week.weekStartDate,
-    reviewHandoff: null,
     timelineIndex: {
       years: [],
       selectedWeekStartDate: week.weekStartDate,

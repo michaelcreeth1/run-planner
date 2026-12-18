@@ -6,12 +6,12 @@ import { MileageTrendBadge } from "../../components/shared/MileageTrendBadge";
 import { WeekChecksCard } from "../../components/week/WeekChecksCard";
 import { WeekCommandCenter } from "../../components/week/WeekCommandCenter";
 import { WeekContextStrip } from "../../components/week/WeekContextStrip";
-import { WeekReviewHandoff } from "../../components/week/WeekReviewHandoff";
 import { buildWeekCommandCenterViewModel } from "../weekGoals/buildWeekCommandCenterViewModel";
 import { buildWeekContextStrip } from "./buildWeekContextStrip";
 import type { TrainingTimelineIndex } from "../../hooks/useTrainingTimeline";
 import type { ActualActivity, PerformedSession, TrainingPlan, TrainingWeek, WeekGoal, Workout } from "../../types/domain";
 import { addDays, startOfWeek } from "../../lib/dates";
+import { sessionNeedsMatch } from "../../lib/weekMetrics";
 import { useModalDialog } from "../../hooks/useModalDialog";
 import {
   formatCompactWeekRange,
@@ -42,14 +42,10 @@ export function WeekView({
   onJumpToThisWeek,
   onLoadNewerWeeks,
   onLoadOlderWeeks,
-  onDismissReviewHandoff,
   onOpenPlan,
-  onPlanNextWeek,
   onSelectTimeWeek,
   onSelectWeek,
-  onSkipReview,
   selectedWeekStart,
-  reviewHandoff,
   timelineIndex,
   today,
   week,
@@ -78,14 +74,10 @@ export function WeekView({
   onJumpToThisWeek: () => void;
   onLoadNewerWeeks: () => void;
   onLoadOlderWeeks: () => void;
-  onDismissReviewHandoff: () => void;
   onOpenPlan: () => void;
-  onPlanNextWeek: (weekStartDate: string) => void;
   onSelectTimeWeek: (weekStart: string) => void;
   onSelectWeek: (weekStart: string) => void;
-  onSkipReview: (weekId: string) => void;
   selectedWeekStart: string;
-  reviewHandoff: { nextWeekStart: string; reviewedWeekStart: string; wasEmpty: boolean } | null;
   timelineIndex: TrainingTimelineIndex;
   today: string;
   week: TrainingWeek | null;
@@ -224,14 +216,6 @@ export function WeekView({
         }}
         onOpenPlan={onOpenPlan}
       />
-      {reviewHandoff && reviewHandoff.reviewedWeekStart === week?.weekStartDate ? (
-        <WeekReviewHandoff
-          nextWeekStart={reviewHandoff.nextWeekStart}
-          onDismiss={onDismissReviewHandoff}
-          onPlanNextWeek={onPlanNextWeek}
-          wasEmpty={reviewHandoff.wasEmpty}
-        />
-      ) : null}
       <section className="week-stack-layout" aria-busy={isLoading}>
         <section className="week-timeline" aria-label="Training week timeline" ref={timelineRef}>
         <div className="week-stack-sentinel" aria-hidden="true" ref={olderWeeksSentinelRef} />
@@ -252,7 +236,6 @@ export function WeekView({
             onDeriveWeekGoals={onDeriveWeekGoals}
             onEditGoal={onEditGoal}
             onOpenPlanWeek={onOpenPlanWeek}
-            onSkipReview={onSkipReview}
             onSync={onSync}
             onScheduleAction={(kind, workout) => setScheduleAction({ kind, workout })}
             movingWorkout={
@@ -330,7 +313,6 @@ function WeekRow({
   onDeriveWeekGoals,
   onEditGoal,
   onOpenPlanWeek,
-  onSkipReview,
   onSync,
   onScheduleAction,
   onMoveWorkout,
@@ -358,7 +340,6 @@ function WeekRow({
   onDeriveWeekGoals: (week: TrainingWeek) => void;
   onEditGoal: (goal: WeekGoal) => void;
   onOpenPlanWeek: (week: TrainingWeek) => void;
-  onSkipReview: (weekId: string) => void;
   onSync: () => void;
   onScheduleAction: (kind: "move" | "copy", workout: Workout) => void;
   onMoveWorkout: (workout: Workout, plannedDate: string) => void;
@@ -395,7 +376,6 @@ function WeekRow({
             onDeriveWeekGoals={onDeriveWeekGoals}
             onEditGoal={onEditGoal}
             onOpenPlanWeek={onOpenPlanWeek}
-            onSkipReview={onSkipReview}
             onSync={onSync}
             onScheduleAction={onScheduleAction}
             movingWorkout={movingWorkout}
@@ -489,7 +469,6 @@ function ExpandedWeekBoard({
   onEditGoal,
   onOpenWorkout,
   onOpenPlanWeek,
-  onSkipReview,
   onSync,
   onScheduleAction,
   onCancelMove,
@@ -513,7 +492,6 @@ function ExpandedWeekBoard({
   onEditGoal: (goal: WeekGoal) => void;
   onOpenWorkout: (workout: Workout, performedSession?: PerformedSession | null) => void;
   onOpenPlanWeek: (week: TrainingWeek) => void;
-  onSkipReview: (weekId: string) => void;
   onSync: () => void;
   onScheduleAction: (kind: "move" | "copy", workout: Workout) => void;
   onCancelMove: () => void;
@@ -562,7 +540,6 @@ function ExpandedWeekBoard({
       onEditPerformedSession={onEditPerformedSession}
       onEditGoal={onEditGoal}
       onOpenPlanWeek={onOpenPlanWeek}
-      onSkipReview={onSkipReview}
       onSync={onSync}
       onScheduleAction={onScheduleAction}
       movingWorkout={movingWorkout}
@@ -590,7 +567,6 @@ function WeekSlate({
   onEditGoal,
   onOpenWorkout,
   onOpenPlanWeek,
-  onSkipReview,
   onSync,
   onScheduleAction,
   onCancelMove,
@@ -613,7 +589,6 @@ function WeekSlate({
   onEditGoal: (goal: WeekGoal) => void;
   onOpenWorkout: (workout: Workout, performedSession?: PerformedSession | null) => void;
   onOpenPlanWeek: (week: TrainingWeek) => void;
-  onSkipReview: (weekId: string) => void;
   onSync: () => void;
   onScheduleAction: (kind: "move" | "copy", workout: Workout) => void;
   onCancelMove: () => void;
@@ -642,7 +617,6 @@ function WeekSlate({
             onDeriveWeekGoals,
             onEditGoal,
             onOpenPlanWeek,
-            onSkipReview,
             onSync,
             week
           })
@@ -650,7 +624,7 @@ function WeekSlate({
       />
 
       {!viewModel.isUnplanned ? (
-        <WeekChecksCard week={week} onEditWorkout={onEdit} onOpenPlanWeek={onOpenPlanWeek} />
+        <WeekChecksCard goalCards={viewModel.goalCards} week={week} onEditWorkout={onEdit} onOpenPlanWeek={onOpenPlanWeek} />
       ) : null}
 
       {!viewModel.isUnplanned ? (
@@ -693,6 +667,9 @@ function WorkoutDetailDialog({
   const dialogRef = useRef<HTMLElement | null>(null);
   useModalDialog({ dialogRef, onDismiss: onClose });
   const blocks = workout.prescription?.blocks ?? [];
+  // A single plain step only restates the headline distance or time, so the section adds nothing.
+  const showsStructure = blocks.length > 1 || blocks.some((block) =>
+    block.kind === "repeat" || Boolean(block.primaryTarget?.guidance || block.notes.trim()));
 
   return (
     <div className="editor-backdrop">
@@ -725,13 +702,13 @@ function WorkoutDetailDialog({
               <p>{workout.purpose}</p>
             </section>
           ) : null}
-          <section>
-            <h3>Instructions</h3>
-            <p className="workout-detail-instructions">
-              {workout.instructions || "No additional instructions for this session."}
-            </p>
-          </section>
-          {blocks.length ? (
+          {workout.instructions.trim() ? (
+            <section>
+              <h3>Instructions</h3>
+              <p className="workout-detail-instructions">{workout.instructions}</p>
+            </section>
+          ) : null}
+          {showsStructure ? (
             <section>
               <h3>Workout structure</h3>
               <ol className="workout-detail-blocks">
@@ -740,6 +717,9 @@ function WorkoutDetailDialog({
                 ))}
               </ol>
             </section>
+          ) : null}
+          {!workout.purpose && !workout.instructions.trim() && !showsStructure && !session && !readOnly ? (
+            <p className="workout-detail-empty">No details yet.</p>
           ) : null}
           {session ? (
             <section>
@@ -859,7 +839,7 @@ function WeekSchedule({
         <div className="schedule-move-prompt" role="status">
           <div>
             <strong>Moving {movingWorkout.title}</strong>
-            <span>Choose its new day below.</span>
+            <span>Pick a day.</span>
           </div>
           <button className="ghost-button ghost-button--compact" type="button" onClick={onCancelMove}>
             Cancel
@@ -921,7 +901,7 @@ function WeekSchedule({
                   onClick={() => onMoveWorkout(movingWorkout, dateValue)}
                 >
                   {isMoveOrigin ? (
-                    <span>Current day</span>
+                    <span>Moving from this day</span>
                   ) : (
                     <>
                       <ArrowRight aria-hidden="true" size={14} />
@@ -931,11 +911,18 @@ function WeekSchedule({
                 </button>
               ) : null}
               <div className="workout-stack" inert={movingWorkout ? true : undefined}>
-                {entries.map((entry) =>
-                  entry.kind === "unplanned" ? (
+                {entries.map((entry) => (
+                  // Tags each entry with its recordings so Activities can open the week right at one of them.
+                  <div
+                    className="workout-stack-entry"
+                    data-activity-ids={(entry.kind === "raw" ? [entry.actual] : entry.activities).map((activity) => activity.id).join(" ")}
+                    key={entry.kind === "unplanned" ? `session-${entry.session.id}` : entry.kind === "raw" ? `actual-${entry.actual.id}` : entry.workout.id}
+                  >
+                  {entry.kind === "unplanned" ? (
                     <PerformedSessionItem
                       activities={entry.activities}
                       key={`session-${entry.session.id}`}
+                      needsMatch={sessionNeedsMatch(entry.session, { workouts, performedSessions })}
                       onEdit={onEditPerformedSession}
                       session={entry.session}
                     />
@@ -956,8 +943,9 @@ function WeekSchedule({
                       onScheduleAction={onScheduleAction}
                       readOnly={readOnly}
                     />
-                  )
-                )}
+                  )}
+                  </div>
+                ))}
                 {isEmpty && dateValue < today ? (
                   <span aria-label="No session planned" className="empty-day-action empty-day-action--static">—</span>
                 ) : null}
@@ -991,7 +979,6 @@ function handleWeekCommandAction(
     onDeriveWeekGoals,
     onEditGoal,
     onOpenPlanWeek,
-    onSkipReview,
     onSync,
     week
   }: {
@@ -1000,16 +987,11 @@ function handleWeekCommandAction(
     onDeriveWeekGoals: (week: TrainingWeek) => void;
     onEditGoal: (goal: WeekGoal) => void;
     onOpenPlanWeek: (week: TrainingWeek) => void;
-    onSkipReview: (weekId: string) => void;
     onSync: () => void;
     week: TrainingWeek;
   }
 ) {
-  if (actionId === "skip_review") {
-    onSkipReview(week.id);
-    return;
-  }
-  if (["plan_week", "edit_plan", "adjust_rest", "review_week", "edit_goals"].includes(actionId)) {
+  if (["plan_week", "edit_week", "edit_goals"].includes(actionId)) {
     onOpenPlanWeek(week);
     return;
   }
@@ -1114,9 +1096,15 @@ function buildDayEntries(
       kind: "planned" as const,
       workout,
       session: sessionForWorkout.get(workout.id) ?? null,
-      hasPendingMatch: unplannedSessions.some(
-        (session) => session.outcome === "unresolved" && session.sport === workout.sport
-      ),
+      // Same rule as the recording's own row: only an open, unmatched workout can be waiting on it.
+      hasPendingMatch:
+        !sessionForWorkout.has(workout.id) &&
+        (workout.status === "planned" || workout.status === "moved") &&
+        unplannedSessions.some(
+          (session) =>
+            session.sport === workout.sport &&
+            sessionNeedsMatch(session, { workouts, performedSessions: sessions })
+        ),
       activities: sessionForWorkout.has(workout.id)
         ? activitiesForSession(sessionForWorkout.get(workout.id) as PerformedSession)
         : []
@@ -1210,17 +1198,21 @@ function ActualActivityItem({ activity }: { activity: ActualActivity }) {
 
 function PerformedSessionItem({
   activities,
+  needsMatch,
   onEdit,
   session
 }: {
   activities: ActualActivity[];
+  /** False for a run with nothing planned that day, which simply reads as unplanned. */
+  needsMatch: boolean;
   onEdit?: (session: PerformedSession) => void;
   session: PerformedSession;
 }) {
   const title = activities.length > 0
     ? activities.map((activity) => activity.name).join(" + ")
     : `Strava ${session.sport.replaceAll("_", " ")}`;
-  const needsReview = session.outcome === "unresolved" || session.evidenceChanged;
+  const needsReview = needsMatch;
+  const outcome = session.outcome === "unresolved" && !needsMatch ? "unplanned" : session.outcome;
   return (
     <div className={`actual-item performed-session-item${needsReview ? " needs-review" : ""}`}>
       <div className="workout-title-row">
@@ -1231,7 +1223,18 @@ function PerformedSessionItem({
         {needsReview ? <Circle size={12} aria-hidden="true" /> : <Check size={12} strokeWidth={2.75} aria-hidden="true" />}
         <span>{sessionStatsLabel(session)}</span>
       </p>
-      <small>{needsReview ? "Review match" : outcomeLabel(session.outcome)}</small>
+      {needsReview && onEdit ? (
+        <button
+          aria-label={`Review match for ${title}`}
+          className="session-review-link"
+          type="button"
+          onClick={() => onEdit(session)}
+        >
+          Review match
+        </button>
+      ) : (
+        <small>{needsReview ? "Review match" : outcomeLabel(outcome)}</small>
+      )}
       <SessionActions label={`Actions for ${title}`}>
         {onEdit ? (
           <button type="button" title="Edit Strava match" onClick={() => onEdit(session)}>

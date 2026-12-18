@@ -30,7 +30,7 @@ it("does not count an outside-week matched run toward completed checks", () => {
   })], performedSessions: [makePerformedSession({
     occurredAt: "2026-07-05T07:00:00", plannedWorkoutId: "moved", outcome: "moved", intensityCategory: "workout"
   })] });
-  const rules = buildPlanRules({ defaultGoals: [], plan: null });
+  const rules = buildPlanRules({ defaultGoals: [], plan: null, fallbackToBuiltInLimits: true });
   const results = evaluateRulesForWeek(rules, { week }, "2026-07-13");
   expect(results.find((result) => result.ruleId === "hard-days")?.metrics).toContain("0 hard days");
   expect(results.find((result) => result.ruleId === "rest-days")?.metrics).toContain("6 rest days taken");
@@ -194,19 +194,25 @@ function plannedWeek(workouts: Workout[], overrides: Partial<TrainingWeek> = {})
   return makeWeek({ plannedMileage, workouts, ...overrides });
 }
 
-const defaultRules = buildPlanRules({ defaultGoals: [], plan: null });
+const defaultRules = buildPlanRules({ defaultGoals: [], plan: null, fallbackToBuiltInLimits: true });
 const restRule = defaultRules.find((rule) => rule.kind === "rest_days")!;
 const hardRule = defaultRules.find((rule) => rule.kind === "hard_days")!;
 const longRunPercentRule = defaultRules.find((rule) => rule.kind === "long_run_percent")!;
-const longRunScheduledRule = defaultRules.find((rule) => rule.kind === "long_run_scheduled")!;
 
 describe("buildPlanRules", () => {
-  it("falls back to standard rules when no goals are configured", () => {
+  it("only checks built-in limits that have a saved goal once goals are known", () => {
+    const rules = buildPlanRules({
+      defaultGoals: [makeRecurringGoal({ metricKey: "hard_training_day_count", category: "quality", unit: "days", evaluationMode: "at_most", maxAcceptable: 3 })],
+      plan: null
+    });
+    expect(rules.map((rule) => rule.kind)).toEqual(["hard_days"]);
+  });
+
+  it("uses standard limits while saved goals are still unknown", () => {
     expect(defaultRules.map((rule) => rule.kind)).toEqual([
       "rest_days",
       "hard_days",
-      "long_run_percent",
-      "long_run_scheduled"
+      "long_run_percent"
     ]);
     expect(restRule.threshold).toBe(1);
     expect(hardRule.threshold).toBe(2);
@@ -237,9 +243,10 @@ describe("buildPlanRules", () => {
     const hard = rules.find((rule) => rule.kind === "hard_days")!;
     const rest = rules.find((rule) => rule.kind === "rest_days")!;
     expect(hard.threshold).toBe(3);
-    expect(hard.label).toBe("No more than 3 hard days");
+    expect(hard.label).toBe("At most 3 hard days");
     expect(rest.threshold).toBe(2);
-    expect(rest.label).toBe("Preserve at least 2 rest days");
+    // Wording comes from what the goal measures, not the label stored when it was created.
+    expect(rest.label).toBe("At least 2 rest days");
   });
 
   it("adds the down-week rhythm rule only when the plan uses a cadence", () => {
@@ -271,7 +278,8 @@ describe("buildPlanRules", () => {
       ],
       weekSummaries: []
     } as unknown as TrainingPlan;
-    const rules = buildPlanRules({ defaultGoals: [], plan });
+    const baselineRest = makeRecurringGoal({ metricKey: "rest_day_count", category: "recovery", unit: "days", evaluationMode: "at_least", minAcceptable: 1 });
+    const rules = buildPlanRules({ defaultGoals: [baselineRest], plan });
     const workouts = FULL_WEEK_DATES.slice(0, 6).map((plannedDate) => makeWorkout({ plannedDate }));
     const input = {
       week: plannedWeek(workouts),
@@ -308,7 +316,7 @@ describe("pending and override states", () => {
     });
     const evaluation = evaluateRule(restRule, { week }, TODAY);
     expect(evaluation.status).toBe("override");
-    expect(evaluation.reason).toContain("waived");
+    expect(evaluation.reason).toBe("Waived for this week.");
   });
 });
 
@@ -402,6 +410,28 @@ describe("long run percent rule", () => {
     expect(evaluateRule(longRunPercentRule, { week }, TODAY).status).toBe("warning");
   });
 
+  it("is not overridden by a waived long-run distance goal in the same category", () => {
+    const week = plannedWeek([
+      makeWorkout({ plannedDate: "2026-07-11", workoutType: "long_run", plannedDistance: 15 }),
+      makeWorkout({ plannedDate: "2026-07-07", plannedDistance: 20 }),
+      makeWorkout({ plannedDate: "2026-07-09", plannedDistance: 8 })
+    ], {
+      goals: [makeWeekGoal({ category: "long_run", unit: "mi", status: "waived", label: "Long run 15 mi" })]
+    });
+    expect(evaluateRule(longRunPercentRule, { week }, TODAY).status).toBe("fail");
+  });
+
+  it("is overridden by a waived share limit saved without a metric key", () => {
+    const week = plannedWeek([
+      makeWorkout({ plannedDate: "2026-07-11", workoutType: "long_run", plannedDistance: 15 }),
+      makeWorkout({ plannedDate: "2026-07-07", plannedDistance: 20 }),
+      makeWorkout({ plannedDate: "2026-07-09", plannedDistance: 8 })
+    ], {
+      goals: [makeWeekGoal({ category: "long_run", unit: "percent", status: "waived", label: "Long run share" })]
+    });
+    expect(evaluateRule(longRunPercentRule, { week }, TODAY).status).toBe("override");
+  });
+
   it("is not applicable without a long run", () => {
     const week = plannedWeek([
       makeWorkout({ plannedDate: "2026-07-07", plannedDistance: 5 }),
@@ -414,45 +444,6 @@ describe("long run percent rule", () => {
   it("stays pending while a sparse week is still being planned", () => {
     const week = plannedWeek([makeWorkout({ plannedDistance: 5 })]);
     expect(evaluateRule(longRunPercentRule, { week }, TODAY).status).toBe("pending");
-  });
-});
-
-describe("long run scheduled rule", () => {
-  it("passes when a long run exists", () => {
-    const week = plannedWeek([makeWorkout({ workoutType: "long_run", plannedDistance: 14, title: "Long run" })]);
-    const evaluation = evaluateRule(longRunScheduledRule, { week }, TODAY);
-    expect(evaluation.status).toBe("pass");
-    expect(evaluation.relatedWorkoutIds).toHaveLength(1);
-  });
-
-  it("warns for future weeks and fails for current weeks without one", () => {
-    const futureWeek = plannedWeek([
-      makeWorkout({ plannedDate: "2026-07-14", intensityCategory: "easy" }),
-      makeWorkout({ plannedDate: "2026-07-16", intensityCategory: "easy" }),
-      makeWorkout({ plannedDate: "2026-07-18", intensityCategory: "easy" })
-    ], {
-      weekStartDate: "2026-07-13",
-      weekEndDate: "2026-07-19",
-      weekState: "future"
-    });
-    expect(evaluateRule(longRunScheduledRule, { week: futureWeek }, TODAY).status).toBe("warning");
-
-    const currentWeek = plannedWeek([
-      makeWorkout({ plannedDate: "2026-07-06", plannedDistance: 4 }),
-      makeWorkout({ plannedDate: "2026-07-08", plannedDistance: 5 }),
-      makeWorkout({ plannedDate: "2026-07-10", plannedDistance: 6 })
-    ]);
-    expect(evaluateRule(longRunScheduledRule, { week: currentWeek }, TODAY).status).toBe("fail");
-  });
-
-  it("stays pending instead of failing after the first run is added", () => {
-    const week = plannedWeek([makeWorkout({ plannedDistance: 5 })]);
-    expect(evaluateRule(longRunScheduledRule, { week }, TODAY).status).toBe("pending");
-  });
-
-  it("does not apply during race weeks", () => {
-    const week = plannedWeek([makeWorkout({ workoutType: "race", intensityCategory: "race", plannedDistance: 13.1 })]);
-    expect(evaluateRule(longRunScheduledRule, { week }, TODAY).status).toBe("not_applicable");
   });
 });
 
@@ -548,26 +539,6 @@ describe("historical weeks evaluated from actuals", () => {
     const evaluation = evaluateRule(hardRule, { week }, TODAY);
     expect(evaluation.status).toBe("fail");
     expect(evaluation.reason).toContain("completed");
-  });
-
-  it("passes the long run check when a real long run happened", () => {
-    const week = pastWeekWithActuals([
-      makeActivity({ activityDate: "2026-06-02", distanceMiles: 6 }),
-      makeActivity({ activityDate: "2026-06-04", distanceMiles: 6 }),
-      makeActivity({ activityDate: "2026-06-07", distanceMiles: 12, name: "Sunday Long Run" })
-    ]);
-    expect(evaluateRule(longRunScheduledRule, { week }, TODAY).status).toBe("pass");
-  });
-
-  it("fails the long run check when no run stands out", () => {
-    const week = pastWeekWithActuals(
-      ["2026-06-01", "2026-06-02", "2026-06-04", "2026-06-05", "2026-06-06"].map((date) =>
-        makeActivity({ activityDate: date, distanceMiles: 6 })
-      )
-    );
-    const evaluation = evaluateRule(longRunScheduledRule, { week }, TODAY);
-    expect(evaluation.status).toBe("fail");
-    expect(evaluation.reason).toContain("no true long run");
   });
 
   it("measures the long run share against actual mileage", () => {

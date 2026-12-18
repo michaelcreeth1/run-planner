@@ -1,34 +1,42 @@
 import { ChevronRight, Link } from "lucide-react";
 import type { StravaActivity } from "../../types/domain";
 import { formatDateTime, formatPace } from "../../lib/formatters";
-import { parseDate, startOfWeek } from "../../lib/dates";
+
+// The activities endpoint returns at most this many recent recordings and doesn't say whether more exist,
+// so a full list is described as "most recent" rather than claiming older ones are hidden.
+const ACTIVITY_LIST_LIMIT = 100;
 
 export function ActivitiesView({
   activities,
+  isStravaConnected = false,
   onOpenStravaSettings,
-  onSelectWeek
+  onOpenActivity
 }: {
   activities: StravaActivity[];
+  isStravaConnected?: boolean;
   onOpenStravaSettings: () => void;
-  onSelectWeek: (weekStartDate: string) => void;
+  onOpenActivity: (activity: StravaActivity) => void;
 }) {
   return (
     <section className="activities-view">
       <header>
         <div>
           <p className="eyebrow">Imported activities</p>
-          <h2>{activities.length} activities</h2>
+          <h2>
+            {activities.length >= ACTIVITY_LIST_LIMIT
+              ? `${ACTIVITY_LIST_LIMIT} most recent activities`
+              : `${activities.length} ${activities.length === 1 ? "activity" : "activities"}`}
+          </h2>
         </div>
       </header>
       {activities.length === 0 ? (
         <div className="activities-empty-state">
           <Link size={22} aria-hidden="true" />
           <div>
-            <strong>No activities yet</strong>
-            <span>Connect Strava to import your runs and see them here.</span>
+            <strong>{isStravaConnected ? "No activities imported yet" : "No activities yet"}</strong>
           </div>
           <button className="primary-button" type="button" onClick={onOpenStravaSettings}>
-            Connect Strava
+            {isStravaConnected ? "Import history" : "Connect Strava"}
           </button>
         </div>
       ) : (
@@ -58,9 +66,9 @@ export function ActivitiesView({
             <button
               type="button"
               className="activity-open-week"
-              title={`View the week containing ${activity.name}`}
-              aria-label={`View the week containing ${activity.name}`}
-              onClick={() => onSelectWeek(startOfWeek(parseDate(activity.startDateLocal.slice(0, 10))))}
+              title={`Show ${activity.name} in its week`}
+              aria-label={`Show ${activity.name} in its week`}
+              onClick={() => onOpenActivity(activity)}
             >
               <ChevronRight size={18} />
             </button>

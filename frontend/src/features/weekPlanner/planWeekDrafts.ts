@@ -501,6 +501,7 @@ export function goalDraftFromWeekGoal(goal: WeekGoal, sourceLabel: string): Plan
     ...defaultGoalForm(goal.trainingWeekId),
     draftId: draftId("goal"),
     id: goal.id,
+    metricKey: goal.metricKey ?? null,
     category: goal.category,
     goalType: goal.goalType,
     label: goal.label,
@@ -553,7 +554,7 @@ export function evaluateGoalDraft(draft: PlanWeekDraft, goal: PlanWeekGoalDraft)
   return {
     id: goal.draftId,
     label: draftGoalTitle(goal),
-    detail: goal.description || "Manual goal will be evaluated after saving.",
+    detail: goal.description || "Checked after saving.",
     status: "aligned"
   };
 }
@@ -689,6 +690,16 @@ export function draftGoalTitle(goal: PlanWeekGoalDraft) {
 
 export function goalLabelFromDraft(goal: PlanWeekGoalDraft) {
   const target = optionalNumber(goal.targetValue);
+  // Limits keep their own wording; regenerating them as achievements would turn "No more than 2 hard days" into "Complete 2".
+  if (goal.goalType === "guardrail" && goal.label.trim()) {
+    return goal.label;
+  }
+  if (goal.category === "quality" && goal.evaluationMode === "at_most") {
+    const limit = optionalNumber(goal.maxAcceptable) ?? target;
+    if (limit !== null) {
+      return `No more than ${formatNumber(limit)} hard day${limit === 1 ? "" : "s"}`;
+    }
+  }
   if (goal.category === "mileage" && target !== null) {
     return `Run ${formatNumber(target)} miles`;
   }

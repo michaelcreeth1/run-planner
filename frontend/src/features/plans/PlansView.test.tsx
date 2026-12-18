@@ -231,68 +231,6 @@ function renderPlansView(
 }
 
 describe("PlansView", () => {
-  it("archives a past plan without opening the editor and keeps its history viewable", async () => {
-    const user = userEvent.setup();
-    let plan = { ...makePlan(), status: "completed" as TrainingPlan["status"], isCurrent: false };
-    const archive = vi.fn();
-    server.use(
-      http.get(apiUrl("/api/plans"), () => HttpResponse.json([plan])),
-      http.get(apiUrl("/api/plans/plan-1"), () => HttpResponse.json(plan)),
-      http.get(apiUrl("/api/goal-races"), () => HttpResponse.json([])),
-      http.patch(apiUrl("/api/plans/plan-1"), async ({ request }) => {
-        archive(await request.json());
-        plan = { ...plan, status: "archived" };
-        return HttpResponse.json(plan);
-      })
-    );
-    renderPlansView("plan-1");
-
-    await user.click(await screen.findByRole("button", { name: "Archive plan" }));
-
-    expect(await screen.findByText("Autumn Half plan was archived. You can now create an overlapping plan.")).toBeVisible();
-    expect(archive).toHaveBeenCalledExactlyOnceWith({ status: "archived" });
-    expect(screen.getByRole("heading", { name: plan.name })).toBeVisible();
-    expect(screen.getByText(/Archived plans remain available to view/)).toBeVisible();
-    expect(screen.queryByRole("button", { name: "Edit plan" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Archive plan" })).not.toBeInTheDocument();
-
-    await user.click(screen.getByRole("button", { name: "Create training plan" }));
-    expect(screen.getByRole("button", { name: "Create plan" })).toBeVisible();
-  });
-
-  it("keeps the plan available to retry when archiving fails", async () => {
-    const user = userEvent.setup();
-    const plan = makePlan();
-    server.use(
-      http.get(apiUrl("/api/plans"), () => HttpResponse.json([plan])),
-      http.get(apiUrl("/api/plans/plan-1"), () => HttpResponse.json(plan)),
-      http.get(apiUrl("/api/goal-races"), () => HttpResponse.json([])),
-      http.patch(apiUrl("/api/plans/plan-1"), () =>
-        HttpResponse.json({ detail: "Archiving failed. Try again." }, { status: 500 })
-      )
-    );
-    renderPlansView("plan-1");
-
-    await user.click(await screen.findByRole("button", { name: "Archive plan" }));
-
-    expect(await screen.findByText("Archiving failed. Try again.")).toBeVisible();
-    expect(screen.getByRole("button", { name: "Archive plan" })).toBeEnabled();
-    expect(screen.getByRole("button", { name: "Edit plan" })).toBeEnabled();
-    expect(screen.queryByText(/was archived/)).not.toBeInTheDocument();
-  });
-
-  it("disables archiving when writes are blocked", async () => {
-    const plan = makePlan();
-    server.use(
-      http.get(apiUrl("/api/plans"), () => HttpResponse.json([plan])),
-      http.get(apiUrl("/api/plans/plan-1"), () => HttpResponse.json(plan)),
-      http.get(apiUrl("/api/goal-races"), () => HttpResponse.json([]))
-    );
-    renderPlansView("plan-1", null, true);
-
-    expect(await screen.findByRole("button", { name: "Archive plan" })).toBeDisabled();
-  });
-
   it("prefers a replacement plan while keeping archived plans in the switcher", async () => {
     const archived = { ...makePlan(), status: "archived" as const };
     const replacement = { ...makePlan(), id: "plan-2", name: "Replacement plan" };
@@ -739,14 +677,14 @@ describe("PlansView", () => {
 
     const confirm = vi.spyOn(window, "confirm").mockReturnValueOnce(false).mockReturnValueOnce(true);
     await user.click(screen.getByRole("button", { name: "Cancel" }));
-    expect(confirm).toHaveBeenLastCalledWith("Discard your unsaved plan changes? This cannot be undone.");
+    expect(confirm).toHaveBeenLastCalledWith("Discard unsaved changes?");
     expect(nameInput).toHaveValue("Revised half plan");
 
     await user.click(screen.getByRole("button", { name: "Cancel" }));
     expect(screen.queryByRole("button", { name: "Save changes" })).not.toBeInTheDocument();
   });
 
-  it("warns before unloading an unsaved plan draft", async () => {
+  it("warns before unloading an edited plan draft, not an untouched one", async () => {
     const user = userEvent.setup();
     server.use(
       http.get(apiUrl("/api/plans"), () => HttpResponse.json([])),
@@ -755,6 +693,13 @@ describe("PlansView", () => {
     renderPlansView();
 
     await user.click(await screen.findByRole("button", { name: "Create training plan" }));
+    expect(screen.getByText("Not created yet")).toBeVisible();
+    const untouched = new Event("beforeunload", { cancelable: true });
+    expect(window.dispatchEvent(untouched)).toBe(true);
+
+    const nameInput = screen.getByDisplayValue("New training plan");
+    await user.clear(nameInput);
+    await user.type(nameInput, "Spring build");
 
     const beforeUnload = new Event("beforeunload", { cancelable: true });
     expect(window.dispatchEvent(beforeUnload)).toBe(false);
@@ -819,15 +764,15 @@ describe("PlansView", () => {
     await user.click(await screen.findByRole("button", { name: "Edit plan" }));
 
     // Existing goals render as compact sentences with the count beside the title.
-    expect(screen.getByText("Recurring goals")).toBeVisible();
+    expect(screen.getByText("Goals")).toBeVisible();
     expect(screen.getByText("1 goal")).toBeVisible();
-    expect(screen.getByText("Complete at least 1 session of strength or mobility")).toBeVisible();
+    expect(screen.getByText("At least 1 strength or mobility session")).toBeVisible();
 
-    await user.click(screen.getByRole("button", { name: "Add recurring goal" }));
+    await user.click(screen.getByRole("button", { name: "Add goal" }));
     await user.selectOptions(screen.getByLabelText("Metric"), "rest_day_count");
     await user.selectOptions(screen.getByLabelText("Goal scope"), "base");
     await user.type(screen.getByLabelText("Value"), "1");
-    expect(screen.getByText("Keep at least 1 day of rest")).toBeVisible();
+    expect(screen.getByText("At least 1 rest day")).toBeVisible();
     await user.click(screen.getByRole("button", { name: "Done editing" }));
 
     const actions = screen.getByRole("group", { name: "Plan editor actions" });
@@ -845,7 +790,7 @@ describe("PlansView", () => {
       metricKey: "rest_day_count",
       category: "recovery",
       goalType: "achievement",
-      label: "Keep at least 1 day of rest",
+      label: "At least 1 rest day",
       unit: "days",
       evaluationMode: "at_least",
       minAcceptable: 1,
@@ -865,7 +810,7 @@ describe("PlansView", () => {
         metricKey: "rest_day_count",
         category: "recovery",
         goalType: "achievement",
-        label: "Keep at least 1 day of rest",
+        label: "At least 1 rest day",
         description: "",
         targetValue: 1,
         minAcceptable: 1,
@@ -900,7 +845,7 @@ describe("PlansView", () => {
     await waitFor(() => expect(metric).toHaveFocus());
   });
 
-  it("derives a read-only plan end from the selected race and restores date-range editing", async () => {
+  it("ends the plan on race day and restores date-range editing without a race", async () => {
     const user = userEvent.setup();
     let submittedPayload: Record<string, unknown> | null = null;
     const autumnHalf = {
@@ -938,18 +883,14 @@ describe("PlansView", () => {
 
     await user.click(await screen.findByRole("button", { name: "Create training plan" }));
     const raceSelect = screen.getByLabelText("Race");
-    const endDate = screen.getByLabelText("End date");
 
     await user.selectOptions(raceSelect, autumnHalf.id);
-    expect(endDate).toHaveValue(autumnHalf.raceDate);
-    expect(endDate).toHaveAttribute("readonly");
-    expect(screen.getByText("Derived from Autumn Half race day.")).toBeVisible();
+    expect(screen.queryByLabelText("End date")).not.toBeInTheDocument();
     const phaseBars = () =>
       screen.getAllByRole("button").filter((button) => button.classList.contains("mesocycle-timeline-bar"));
     expect(phaseBars().at(-1)).toHaveTextContent("Oct 3");
 
     await user.selectOptions(raceSelect, turkeyTrot.id);
-    expect(endDate).toHaveValue(turkeyTrot.raceDate);
     expect(phaseBars().at(-1)).toHaveTextContent("Nov 11");
     const startDate = screen.getByLabelText("Start date");
     expect(startDate).not.toHaveAttribute("readonly");
@@ -958,7 +899,7 @@ describe("PlansView", () => {
     expect(phaseBars().at(-1)).toHaveTextContent("Nov 9-11");
 
     await user.selectOptions(raceSelect, "");
-    expect(endDate).not.toHaveAttribute("readonly");
+    const endDate = screen.getByLabelText("End date");
     expect(endDate).toHaveValue("2026-11-15");
     fireEvent.change(endDate, { target: { value: "2026-12-06" } });
     expect(endDate).toHaveValue("2026-12-06");
@@ -973,5 +914,86 @@ describe("PlansView", () => {
     });
     const mesocycles = (submittedPayload as Record<string, unknown> | null)?.mesocycles as Array<{ endDate: string }>;
     expect(mesocycles.at(-1)?.endDate).toBe(autumnHalf.raceDate);
+  });
+
+  it("creates a new race together with the plan", async () => {
+    const user = userEvent.setup();
+    let submittedPayload: Record<string, unknown> | null = null;
+    server.use(
+      http.get(apiUrl("/api/plans"), () => HttpResponse.json([])),
+      http.get(apiUrl("/api/goal-races"), () => HttpResponse.json([])),
+      http.post(apiUrl("/api/plans/preview"), () => HttpResponse.json({ weeks: [], warnings: [] })),
+      http.post(apiUrl("/api/plans"), async ({ request }) => {
+        submittedPayload = await request.json() as Record<string, unknown>;
+        return HttpResponse.json({ ...makePlan(), id: "plan-created" });
+      })
+    );
+    renderPlansView();
+
+    await user.click(await screen.findByRole("button", { name: "Create training plan" }));
+    await user.selectOptions(screen.getByLabelText("Race"), "new");
+    await user.type(screen.getByLabelText("Race name"), "Spring Marathon");
+    fireEvent.change(screen.getByLabelText("Race day"), { target: { value: "2027-04-18" } });
+    await user.selectOptions(screen.getByLabelText("Distance"), "marathon");
+    expect(screen.queryByLabelText("End date")).not.toBeInTheDocument();
+    const phaseBars = screen.getAllByRole("button").filter((button) => button.classList.contains("mesocycle-timeline-bar"));
+    expect(phaseBars.at(-1)).toHaveTextContent("Apr 18");
+
+    const actions = screen.getByRole("group", { name: "Plan editor actions" });
+    await user.click(within(actions).getByRole("button", { name: "Create plan" }));
+
+    expect(submittedPayload).toMatchObject({
+      goalRaceId: null,
+      goalRace: { name: "Spring Marathon", raceDate: "2027-04-18", distance: "marathon" },
+      endDate: "2027-04-18"
+    });
+  });
+
+  it("says when a new plan ends the plan it overlaps", async () => {
+    const user = userEvent.setup();
+    const current = { ...makePlan(), startDate: "2020-01-06", endDate: "2099-12-27" };
+    const createdPlan = { ...makePlan(), id: "plan-created", name: "New training plan", startDate: "2027-01-04" };
+    server.use(
+      http.get(apiUrl("/api/plans"), () => HttpResponse.json([current])),
+      http.get(apiUrl("/api/plans/plan-1"), () => HttpResponse.json(current)),
+      http.get(apiUrl("/api/goal-races"), () => HttpResponse.json([])),
+      http.post(apiUrl("/api/plans"), () => HttpResponse.json(createdPlan))
+    );
+    renderPlansView();
+
+    await user.click(await screen.findByRole("button", { name: "Create training plan" }));
+    const actions = screen.getByRole("group", { name: "Plan editor actions" });
+    await user.click(within(actions).getByRole("button", { name: "Create plan" }));
+
+    expect(await screen.findByText("New training plan was created. Autumn Half plan now ends Jan 3.")).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Archive plan" })).not.toBeInTheDocument();
+  });
+
+  it("names the plan a mid-week start shortens, ending it the Sunday before", async () => {
+    const user = userEvent.setup();
+    // The old plan ends on a Tuesday race day; the new plan is entered from the next day, which starts its week on Monday.
+    const current = { ...makePlan(), startDate: "2026-12-07", endDate: "2027-01-19" };
+    const createdPlan = {
+      ...makePlan(),
+      id: "plan-created",
+      name: "Spring build",
+      startDate: "2027-01-18",
+      endDate: "2027-03-14"
+    };
+    server.use(
+      http.get(apiUrl("/api/plans"), () => HttpResponse.json([current])),
+      http.get(apiUrl("/api/plans/plan-1"), () => HttpResponse.json(current)),
+      http.get(apiUrl("/api/goal-races"), () => HttpResponse.json([])),
+      http.post(apiUrl("/api/plans"), () => HttpResponse.json(createdPlan))
+    );
+    renderPlansView();
+
+    await user.click(await screen.findByRole("button", { name: "Create training plan" }));
+    fireEvent.change(screen.getByLabelText("Start date"), { target: { value: "2027-01-20" } });
+    fireEvent.change(screen.getByLabelText("End date"), { target: { value: "2027-03-14" } });
+    const actions = screen.getByRole("group", { name: "Plan editor actions" });
+    await user.click(within(actions).getByRole("button", { name: "Create plan" }));
+
+    expect(await screen.findByText("Spring build was created. Autumn Half plan now ends Jan 17.")).toBeVisible();
   });
 });

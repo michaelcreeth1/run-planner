@@ -1,4 +1,7 @@
-import { describe, expect, it } from "vitest";
+import { render, screen } from "@testing-library/react";
+import { createElement } from "react";
+import { describe, expect, it, vi } from "vitest";
+import { WeekCommandCenter } from "../../components/week/WeekCommandCenter";
 import type { TrainingWeek, Workout } from "../../types/domain";
 import { buildWeekCommandCenterViewModel } from "./buildWeekCommandCenterViewModel";
 import { completedSessionCount } from "../../lib/weekMetrics";
@@ -20,8 +23,6 @@ describe("buildWeekCommandCenterViewModel", () => {
     const current = buildWeekCommandCenterViewModel({ week, today: "2026-07-13" });
     expect(current.progress).toMatchObject({ completedMiles: 0, completedSessions: 0, projectedMiles: 0 });
     const reviewed = buildWeekCommandCenterViewModel({ week, today: "2026-07-20" });
-    expect(reviewed.compactStats?.find((stat) => stat.label === "Quality")?.value).toBe("0 hard days");
-    expect(reviewed.compactStats?.find((stat) => stat.label === "Long run")?.value).not.toBe("5 mi");
     expect(reviewed.progress.completedSessions).toBe(0);
     const occurrenceWeek = { ...week, weekStartDate: "2026-07-06", weekEndDate: "2026-07-12" };
     expect(completedSessionCount(occurrenceWeek)).toBe(1);
@@ -66,7 +67,6 @@ describe("buildWeekCommandCenterViewModel", () => {
     });
 
     expect(viewModel.narrative).toBe("Keep this easy after travel.");
-    expect(viewModel.compactStats?.find((stat) => stat.label === "Mileage")?.value).toBe("0 / 42 mi planned");
   });
 
   it("uses plain week-state language and never derives a conflicting purpose", () => {
@@ -81,10 +81,10 @@ describe("buildWeekCommandCenterViewModel", () => {
     });
 
     expect(viewModel.modeLabel).toBe("This week");
-    expect(viewModel.purposeTag).toBe("Purpose not set");
+    expect(viewModel.purposeTag).toBe("");
     expect(viewModel.purposeTag).not.toBe("Recovery");
     expect(viewModel.actionButtons).toEqual([
-      { id: "adjust_rest", label: "Adjust week", variant: "primary", icon: "calendar" }
+      { id: "edit_week", label: "Edit week", variant: "primary", icon: "calendar" }
     ]);
   });
 
@@ -118,19 +118,40 @@ describe("buildWeekCommandCenterViewModel", () => {
     ]);
   });
 
-  it("treats an empty historical week as unplanned rather than completed rest", () => {
-    const viewModel = buildWeekCommandCenterViewModel({
+  it("asks nothing of a past week, empty or not", () => {
+    const empty = buildWeekCommandCenterViewModel({
       today: "2026-07-20",
       week: makeWeek({ weekState: "past" })
     });
+    const planned = buildWeekCommandCenterViewModel({
+      today: "2026-07-20",
+      week: makeWeek({ weekState: "past", plannedMileage: 5, workouts: [makeWorkout({ plannedDistance: 5 })] })
+    });
 
-    expect(viewModel.modeLabel).toBe("Empty week");
-    expect(viewModel.isUnplanned).toBe(true);
-    expect(viewModel.actionButtons).toEqual([
-      { id: "skip_review", label: "Close empty week", variant: "primary", icon: "check" }
-    ]);
-    expect(viewModel.compactStats?.find((stat) => stat.label === "Recovery")?.value).toBe("Not planned");
-    expect(viewModel.compactStats?.some((stat) => stat.outcome === "missed")).toBe(false);
+    expect(empty.isUnplanned).toBe(true);
+    for (const viewModel of [empty, planned]) {
+      expect(viewModel.modeLabel).toBe("");
+      expect(viewModel.actionButtons).toEqual([]);
+    }
+  });
+
+  it("headlines an upcoming week of non-run sessions by session count, not 0 miles", () => {
+    const viewModel = buildWeekCommandCenterViewModel({
+      today: "2026-07-08",
+      week: makeWeek({
+        weekState: "future",
+        plannedMileage: 0,
+        workouts: [
+          makeWorkout({ id: "strength-1", sport: "strength", workoutType: "strength", intensityCategory: "strength", plannedDistance: null }),
+          makeWorkout({ id: "strength-2", plannedDate: "2026-07-15", sport: "strength", workoutType: "strength", intensityCategory: "strength", plannedDistance: null })
+        ]
+      })
+    });
+
+    expect(viewModel.progress.scheduledSessions).toBe(2);
+    render(createElement(WeekCommandCenter, { onAction: vi.fn(), viewModel }));
+    expect(screen.getByText("2 sessions scheduled")).toBeVisible();
+    expect(screen.queryByText("0 mi scheduled")).not.toBeInTheDocument();
   });
 
   it("does not treat a workout status as completed Strava mileage", () => {
@@ -148,39 +169,8 @@ describe("buildWeekCommandCenterViewModel", () => {
         workouts: [workout]
       })
     });
-    const reviewed = buildWeekCommandCenterViewModel({
-      today: "2026-07-20",
-      week: makeWeek({
-        weekState: "past",
-        plannedMileage: 5,
-        workouts: [workout],
-        reviewedAt: "2026-07-20T12:00:00Z"
-      })
-    });
 
-    expect(current.compactStats?.find((stat) => stat.label === "Mileage")).toMatchObject({
-      value: "0 / 5 mi",
-      detail: "done / projected"
-    });
-    expect(current.compactStats?.find((stat) => stat.label === "Long run")?.detail).not.toContain("Completed:");
-    expect(reviewed.modeLabel).toBe("Reviewed");
-    expect(reviewed.actionButtons).toEqual([
-      { id: "review_week", label: "Review week", variant: "primary", icon: "check" }
-    ]);
-  });
-
-  it("keeps review available after an empty week has been closed", () => {
-    const reviewed = buildWeekCommandCenterViewModel({
-      today: "2026-07-20",
-      week: makeWeek({
-        weekState: "past",
-        reviewedAt: "2026-07-20T12:00:00Z"
-      })
-    });
-
-    expect(reviewed.actionButtons).toEqual([
-      { id: "review_week", label: "Review week", variant: "primary", icon: "check" }
-    ]);
+    expect(current.progress).toMatchObject({ completedMiles: 0, completedSessions: 0, projectedMiles: 5 });
   });
 
   it("counts imported sessions and ignores status-only completions", () => {
@@ -220,7 +210,7 @@ describe("buildWeekCommandCenterViewModel", () => {
       })
     });
 
-    expect(viewModel.primarySummary).toContain("1 completed");
+    expect(viewModel.progress.completedSessions).toBe(1);
   });
 
   it("separates completed, scheduled, projected, and target mileage for the week header", () => {
@@ -254,6 +244,29 @@ describe("buildWeekCommandCenterViewModel", () => {
     expect(viewModel.progress.progressPercent).toBeCloseTo(80.91, 1);
   });
 
+  it("does not present a schedule-derived mileage goal as the runner's target", () => {
+    const goal = {
+      id: "derived", trainingWeekId: "week-1", athleteAccountId: "athlete-1", weekStartDate: "2026-07-13",
+      metricKey: "weekly_run_distance" as const, category: "mileage" as const, goalType: "achievement" as const,
+      label: "Run 13 miles", description: "", targetValue: 13, minAcceptable: 12, maxAcceptable: 14,
+      unit: "mi" as const, evaluationMode: "range" as const, priority: "primary" as const,
+      status: "not_started" as const, isEditable: true, isEnabled: true,
+      createdAt: "2026-07-01T00:00:00", updatedAt: "2026-07-01T00:00:00"
+    };
+    const derived = buildWeekCommandCenterViewModel({
+      today: "2026-07-05",
+      week: makeWeek({ plannedMileage: 13, goals: [{ ...goal, source: "workouts" }], workouts: [makeWorkout({ plannedDistance: 13 })] })
+    });
+    expect(derived.progress.targetMiles).toBeNull();
+    expect(derived.progress.deltaMiles).toBeNull();
+
+    const chosen = buildWeekCommandCenterViewModel({
+      today: "2026-07-05",
+      week: makeWeek({ plannedMileage: 13, goals: [{ ...goal, source: "manual", targetValue: 11 }], workouts: [makeWorkout({ plannedDistance: 13 })] })
+    });
+    expect(chosen.progress).toMatchObject({ targetMiles: 11, deltaMiles: 2 });
+  });
+
   it("offers planning for target-only upcoming weeks and editing once sessions exist", () => {
     const targetOnly = buildWeekCommandCenterViewModel({
       today: "2026-07-05",
@@ -273,7 +286,7 @@ describe("buildWeekCommandCenterViewModel", () => {
       { id: "plan_week", label: "Plan week", variant: "primary", icon: "calendar" }
     ]);
     expect(scheduled.actionButtons).toEqual([
-      { id: "edit_plan", label: "Edit plan", variant: "primary", icon: "calendar" }
+      { id: "edit_week", label: "Edit week", variant: "primary", icon: "calendar" }
     ]);
   });
 });
