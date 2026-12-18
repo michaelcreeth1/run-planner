@@ -932,6 +932,7 @@ function AppShell() {
       return;
     }
     if (draft.weekState === "past") {
+      setApiError({ kind: "response", title: "Past weeks can't be changed", detail: "This week has ended." });
       return;
     }
     const mutationKey = "plan-week";

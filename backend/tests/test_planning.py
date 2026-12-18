@@ -44,7 +44,7 @@ def make_session() -> Session:
 
 def assert_past_week_read_only(response) -> None:
     assert response.status_code == 409
-    assert response.json() == {"detail": "Past weeks are read-only. Complete a review instead."}
+    assert response.json() == {"detail": "Past weeks are read-only."}
 
 
 def test_current_week_and_workout_crud() -> None:

@@ -329,6 +329,103 @@ describe("WeekView workout completion", () => {
     expect(schedule.getByRole("button", { name: "Edit match" })).toBeVisible();
   });
 
+
+  it("does not ask about an extra run when the planned run is already matched", async () => {
+    const workout: Workout = {
+      ...makeWorkout(),
+      id: "run-1",
+      plannedDate: "2026-07-14",
+      title: "Easy run",
+      sport: "run",
+      workoutType: "easy",
+      intensityCategory: "easy",
+      plannedDistance: 9,
+      status: "completed_as_planned"
+    };
+    const session: PerformedSession = {
+      id: "session-1",
+      athleteAccountId: "athlete-1",
+      occurredAt: "2026-07-14T07:00:00",
+      sport: "run",
+      recordings: [{ stravaActivityId: "activity-1", contributesToTotals: true }],
+      manualDistanceMeters: null,
+      manualDurationSeconds: null,
+      plannedWorkoutId: null,
+      prescriptionRevisionId: null,
+      association: "unmatched",
+      matchProvenance: null,
+      outcome: "unresolved",
+      intensityCategory: "easy",
+      evidence: "activity_summary",
+      assessmentNote: "",
+      evidenceChanged: false,
+      version: 1,
+      totalDistanceMeters: 9 * 1609.344,
+      totalDurationSeconds: 4800
+    };
+    const rideSession: PerformedSession = {
+      ...session,
+      id: "ride-session",
+      occurredAt: "2026-07-13T07:00:00",
+      sport: "cross_training",
+      recordings: [{ stravaActivityId: "ride-activity", contributesToTotals: true }],
+      totalDistanceMeters: 1.8 * 1609.344,
+      totalDurationSeconds: 1037
+    };
+    const week: TrainingWeek = {
+      ...makeWeek(workout),
+      workouts: [workout],
+      actualActivities: [
+        {
+          id: "activity-1",
+          stravaActivityId: "strava-1",
+          name: "Morning Run",
+          sportType: "Run",
+          startDateLocal: session.occurredAt,
+          activityDate: "2026-07-14",
+          distance: 9 * 1609.344,
+          distanceMiles: 9,
+          movingTime: 4800,
+          averageHeartrate: null
+        },
+        {
+          id: "ride-activity",
+          stravaActivityId: "strava-ride",
+          name: "Morning Ride",
+          sportType: "Ride",
+          startDateLocal: rideSession.occurredAt,
+          activityDate: "2026-07-13",
+          distance: 1.8 * 1609.344,
+          distanceMiles: 1.8,
+          movingTime: 1037,
+          averageHeartrate: null
+        }
+      ],
+      performedSessions: [
+        { ...session, id: "matched-session", association: "associated", plannedWorkoutId: workout.id, outcome: "as_planned", recordings: [] },
+        session,
+        rideSession
+      ]
+    };
+    server.use(
+      http.get(new URL("/api/plans", window.location.origin).toString(), () => HttpResponse.json([])),
+      http.get(new URL("/api/default-goals", window.location.origin).toString(), () => HttpResponse.json([]))
+    );
+
+    render(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <ProfileProvider profileId="athlete-1">
+          <WeekView {...makeProps(week)} today="2026-07-15" />
+        </ProfileProvider>
+      </QueryClientProvider>
+    );
+
+    const schedule = within(screen.getByRole("region", { name: "Weekly schedule" }));
+    // The easy run already has its recording, so the shakeout is simply unplanned and nothing waits on a match.
+    expect(schedule.queryByText("Awaiting match")).not.toBeInTheDocument();
+    expect(schedule.queryByText("Review match")).not.toBeInTheDocument();
+    expect(schedule.getAllByText("Unplanned")).toHaveLength(2);
+  });
   it("does not offer manual activity completion", async () => {
     const user = userEvent.setup();
     const onOpenPlanWeek = vi.fn();

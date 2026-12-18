@@ -1096,9 +1096,15 @@ function buildDayEntries(
       kind: "planned" as const,
       workout,
       session: sessionForWorkout.get(workout.id) ?? null,
-      hasPendingMatch: unplannedSessions.some(
-        (session) => session.outcome === "unresolved" && session.sport === workout.sport
-      ),
+      // Same rule as the recording's own row: only an open, unmatched workout can be waiting on it.
+      hasPendingMatch:
+        !sessionForWorkout.has(workout.id) &&
+        (workout.status === "planned" || workout.status === "moved") &&
+        unplannedSessions.some(
+          (session) =>
+            session.sport === workout.sport &&
+            sessionNeedsMatch(session, { workouts, performedSessions: sessions })
+        ),
       activities: sessionForWorkout.has(workout.id)
         ? activitiesForSession(sessionForWorkout.get(workout.id) as PerformedSession)
         : []

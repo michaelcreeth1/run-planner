@@ -895,6 +895,50 @@ def test_new_plan_archives_an_overlapping_plan_that_has_not_started(monkeypatch)
         assert released["targetMileage"] is None
 
 
+def test_moving_a_race_leaves_the_plan_it_replaced_alone(monkeypatch) -> None:
+    with TestClient(app) as client:
+        login(client)
+        race = client.post(
+            "/api/goal-races",
+            json={"name": "Summer 10K", "raceDate": "2099-08-30", "distance": "10k"},
+        ).json()
+        first = client.post(
+            "/api/plans",
+            json=make_plan_payload(
+                start_date="2099-08-03", end_date="2099-08-30", goal_race_id=race["id"]
+            ),
+        )
+        assert first.status_code == 201
+        monkeypatch.setattr(
+            planning, "today_for_timezone", lambda _timezone_name, now=None: date(2099, 7, 22)
+        )
+        # A rebuilt plan for the same race, starting earlier, replaces the first one.
+        replacement = client.post(
+            "/api/plans",
+            json=make_plan_payload(
+                name="Rebuilt plan",
+                start_date="2099-07-27",
+                end_date="2099-08-30",
+                goal_race_id=race["id"],
+            ),
+        )
+        assert replacement.status_code == 201
+        archived = client.get(f"/api/plans/{first.json()['id']}").json()
+        assert archived["status"] == "archived"
+        assert archived["goalRace"] is None
+
+        moved = client.patch(f"/api/goal-races/{race['id']}", json={"raceDate": "2099-09-06"})
+        assert moved.status_code == 200
+
+        rebuilt = client.get(f"/api/plans/{replacement.json()['id']}").json()
+        assert rebuilt["endDate"] == "2099-09-06"
+        rebuilt_phase_ids = {mesocycle["id"] for mesocycle in rebuilt["mesocycles"]}
+        for week_start in ("2099-08-03", "2099-08-24", "2099-08-31"):
+            assert client.get(f"/api/weeks/{week_start}").json()["mesocycleId"] in rebuilt_phase_ids
+        unchanged = client.get(f"/api/plans/{first.json()['id']}").json()
+        assert unchanged["endDate"] == archived["endDate"]
+
+
 def test_new_plan_leaves_the_old_plan_untouched_when_it_cannot_be_saved(monkeypatch) -> None:
     with TestClient(app) as client:
         login(client)

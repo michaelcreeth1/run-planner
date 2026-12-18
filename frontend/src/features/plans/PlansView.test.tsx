@@ -968,4 +968,32 @@ describe("PlansView", () => {
     expect(await screen.findByText("New training plan was created. Autumn Half plan now ends Jan 3.")).toBeVisible();
     expect(screen.queryByRole("button", { name: "Archive plan" })).not.toBeInTheDocument();
   });
+
+  it("names the plan a mid-week start shortens, ending it the Sunday before", async () => {
+    const user = userEvent.setup();
+    // The old plan ends on a Tuesday race day; the new plan is entered from the next day, which starts its week on Monday.
+    const current = { ...makePlan(), startDate: "2026-12-07", endDate: "2027-01-19" };
+    const createdPlan = {
+      ...makePlan(),
+      id: "plan-created",
+      name: "Spring build",
+      startDate: "2027-01-18",
+      endDate: "2027-03-14"
+    };
+    server.use(
+      http.get(apiUrl("/api/plans"), () => HttpResponse.json([current])),
+      http.get(apiUrl("/api/plans/plan-1"), () => HttpResponse.json(current)),
+      http.get(apiUrl("/api/goal-races"), () => HttpResponse.json([])),
+      http.post(apiUrl("/api/plans"), () => HttpResponse.json(createdPlan))
+    );
+    renderPlansView();
+
+    await user.click(await screen.findByRole("button", { name: "Create training plan" }));
+    fireEvent.change(screen.getByLabelText("Start date"), { target: { value: "2027-01-20" } });
+    fireEvent.change(screen.getByLabelText("End date"), { target: { value: "2027-03-14" } });
+    const actions = screen.getByRole("group", { name: "Plan editor actions" });
+    await user.click(within(actions).getByRole("button", { name: "Create plan" }));
+
+    expect(await screen.findByText("Spring build was created. Autumn Half plan now ends Jan 17.")).toBeVisible();
+  });
 });

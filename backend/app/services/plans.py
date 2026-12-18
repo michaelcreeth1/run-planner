@@ -125,6 +125,7 @@ def preflight_linked_plans_to_race_date(
         .where(
             TrainingPlan.goal_race_id == race.id,
             TrainingPlan.athlete_account_id == athlete_account_id,
+            TrainingPlan.status != "archived",
         )
         .options(*PLAN_RELATIONSHIPS)
     ).all()
@@ -189,6 +190,7 @@ def sync_linked_plans_to_race_date(
         .where(
             TrainingPlan.goal_race_id == race.id,
             TrainingPlan.athlete_account_id == athlete_account_id,
+            TrainingPlan.status != "archived",
         )
         .options(*PLAN_RELATIONSHIPS)
     ).all()
@@ -633,6 +635,9 @@ def end_overlapping_plans(
         release_plan_weeks_from(db, plan, athlete_account_id, start_date)
         if plan.start_date >= start_date:
             plan.status = "archived"
+            # An archived plan no longer leads to its race; left linked, moving the race would
+            # rebuild it over the weeks the new plan now owns.
+            plan.goal_race_id = None
         else:
             trim_plan(db, plan, start_date - timedelta(days=1))
         db.add(plan)
