@@ -271,7 +271,12 @@ def preview_plan(
     existing_plan_id: str | None = None,
 ) -> dict[str, Any]:
     normalized = normalize_plan_spec(
-        db, payload, athlete_account_id, existing_plan_id=existing_plan_id
+        db,
+        payload,
+        athlete_account_id,
+        existing_plan_id=existing_plan_id,
+        # A new plan ends whatever it overlaps when it is saved, so its preview may overlap too.
+        allow_overlap=existing_plan_id is None,
     )
     existing_weeks = weeks_for_preview(
         db,
@@ -292,7 +297,13 @@ def preview_plan(
 
 
 def create_plan(db: Session, payload: TrainingPlanSpec, athlete_account_id: str) -> dict[str, Any]:
-    normalized = normalize_plan_spec(db, payload, athlete_account_id)
+    normalized = normalize_plan_spec(db, payload, athlete_account_id, allow_overlap=True)
+    if normalized["status"] != "archived":
+        # Starting a new plan ends the one it overlaps, in the same transaction: if anything
+        # below fails, the request rolls back and the old plan is untouched.
+        end_overlapping_plans(
+            db, athlete_account_id, normalized["start_date"], normalized["end_date"]
+        )
     existing_weeks = weeks_for_preview(
         db,
         athlete_account_id,
@@ -470,6 +481,7 @@ def normalize_plan_spec(
     athlete_account_id: str,
     *,
     existing_plan_id: str | None = None,
+    allow_overlap: bool = False,
 ) -> dict[str, Any]:
     data = payload.model_dump()
     data["start_date"] = normalize_to_monday(payload.start_date)
@@ -492,14 +504,15 @@ def normalize_plan_spec(
             ),
         )
 
-    validate_no_overlap(
-        db,
-        athlete_account_id,
-        data["start_date"],
-        data["end_date"],
-        existing_plan_id=existing_plan_id,
-        incoming_status=data["status"],
-    )
+    if not allow_overlap:
+        validate_no_overlap(
+            db,
+            athlete_account_id,
+            data["start_date"],
+            data["end_date"],
+            existing_plan_id=existing_plan_id,
+            incoming_status=data["status"],
+        )
     data["mesocycles"] = normalize_mesocycles(
         payload.mesocycles,
         data["start_date"],
@@ -597,6 +610,111 @@ def validate_no_overlap(
             status_code=status.HTTP_409_CONFLICT,
             detail="This plan overlaps another non-archived training plan.",
         )
+
+
+def end_overlapping_plans(
+    db: Session, athlete_account_id: str, start_date: date, end_date: date
+) -> list[TrainingPlan]:
+    """End every live plan that overlaps a new plan running start_date..end_date.
+
+    A plan that began earlier is cut off the Sunday before the new plan starts, so its past
+    weeks keep their plan and phase. One that would not have begun yet is archived.
+    Either way its weeks from start_date on are released for the new plan.
+    """
+    overlapping = db.scalars(
+        select(TrainingPlan).where(
+            TrainingPlan.athlete_account_id == athlete_account_id,
+            TrainingPlan.status != "archived",
+            TrainingPlan.start_date <= end_date,
+            TrainingPlan.end_date >= start_date,
+        )
+    ).all()
+    for plan in overlapping:
+        release_plan_weeks_from(db, plan, athlete_account_id, start_date)
+        if plan.start_date >= start_date:
+            plan.status = "archived"
+        else:
+            trim_plan(db, plan, start_date - timedelta(days=1))
+        db.add(plan)
+    db.flush()
+    return list(overlapping)
+
+
+def release_plan_weeks_from(
+    db: Session, plan: TrainingPlan, athlete_account_id: str, start_date: date
+) -> None:
+    weeks = [
+        week
+        for week_start, week in linked_weeks_by_start(db, plan.id, athlete_account_id).items()
+        if week_start >= start_date
+    ]
+    for week in weeks:
+        planning.ensure_week_is_mutable(week)
+    for week in weeks:
+        week.mesocycle_id = None
+        clear_plan_owned_fields(week)
+        planning.clear_plan_sourced_goals(week)
+        db.add(week)
+
+
+def trim_plan(db: Session, plan: TrainingPlan, new_end_date: date) -> None:
+    plan.end_date = new_end_date
+    # The race was the old plan's finish line; a plan that stops short of it no longer leads there.
+    if plan.goal_race is not None and plan.goal_race.race_date > new_end_date:
+        plan.goal_race_id = None
+    for mesocycle in list(plan.mesocycles):
+        if mesocycle.start_date > new_end_date:
+            plan.mesocycles.remove(mesocycle)
+            db.delete(mesocycle)
+        elif mesocycle.end_date > new_end_date:
+            trim_mesocycle(mesocycle, new_end_date)
+
+
+def trim_mesocycle(mesocycle: Mesocycle, new_end_date: date) -> None:
+    """Shorten a phase while keeping the targets its remaining weeks already had."""
+    total_weeks = len(week_starts_in_range(mesocycle.start_date, mesocycle.end_date))
+    kept_weeks = len(week_starts_in_range(mesocycle.start_date, new_end_date))
+    mesocycle.target_mileage_end = trimmed_target_end(
+        mesocycle.target_mileage_start,
+        mesocycle.target_mileage_end,
+        mesocycle.down_week_cadence,
+        total_weeks,
+        kept_weeks,
+    )
+    mesocycle.long_run_end = trimmed_target_end(
+        mesocycle.long_run_start,
+        mesocycle.long_run_end,
+        mesocycle.down_week_cadence,
+        total_weeks,
+        kept_weeks,
+    )
+    mesocycle.end_date = new_end_date
+
+
+def trimmed_target_end(
+    start_value: float | None,
+    end_value: float | None,
+    down_week_cadence: int | None,
+    total_weeks: int,
+    kept_weeks: int,
+) -> float | None:
+    """The end target that reproduces the kept weeks' interpolated targets after a trim."""
+    if start_value is None or end_value is None:
+        return end_value
+
+    def build_week_count(week_count: int) -> int:
+        count = sum(
+            1
+            for index in range(week_count)
+            if not (down_week_cadence and (index + 1) % down_week_cadence == 0)
+        )
+        return count or week_count
+
+    total_build = build_week_count(total_weeks)
+    kept_build = build_week_count(kept_weeks)
+    if total_build <= 1 or kept_build <= 1:
+        return start_value if kept_build <= 1 else end_value
+    return interpolate_value(start_value, end_value, kept_build - 1, total_build)
 
 
 def resolve_goal_race_id(

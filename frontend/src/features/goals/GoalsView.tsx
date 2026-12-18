@@ -7,6 +7,7 @@ import { fetchJson } from "../../lib/api";
 import { queryKeys, useGoalRacesQuery } from "../../lib/queries";
 import { useProfileId } from "../../lib/profileContext";
 import type { GoalRace, RaceDistance } from "../../types/domain";
+import { raceDistanceOptions } from "../../lib/options";
 import { DefaultGoalsCard } from "./DefaultGoalsCard";
 import type { GoalEditRequest } from "./GoalListEditor";
 import { todayDateString } from "../../lib/dates";
@@ -22,13 +23,6 @@ const raceDistanceLabels: Record<GoalRace["distance"], string> = {
   other: "Custom distance"
 };
 
-const distanceOptions: Array<{ value: RaceDistance; label: string }> = [
-  { value: "5k", label: "5K" },
-  { value: "10k", label: "10K" },
-  { value: "half_marathon", label: "Half marathon" },
-  { value: "marathon", label: "Marathon" },
-  { value: "other", label: "Other" }
-];
 
 type GoalRaceFormState = {
   id?: string;
@@ -226,7 +220,7 @@ export function GoalsView({
                 value={raceForm.distance}
                 onChange={(event) => setRaceForm((current) => current ? { ...current, distance: event.target.value as RaceDistance } : current)}
               >
-                {distanceOptions.map((option) => (
+                {raceDistanceOptions.map((option) => (
                   <option key={option.value} value={option.value}>
                     {option.label}
                   </option>

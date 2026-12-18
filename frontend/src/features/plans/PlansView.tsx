@@ -1,4 +1,4 @@
-import { Archive, ArrowDown, ArrowUp, CalendarDays, CheckCircle, ChevronDown, ChevronRight, Flag, Pencil, Plus, Route, Trash2 } from "lucide-react";
+import { ArrowDown, ArrowUp, CalendarDays, CheckCircle, ChevronDown, ChevronRight, Flag, Pencil, Plus, Route, Trash2 } from "lucide-react";
 import type { CSSProperties, Dispatch, FormEvent, PointerEvent as ReactPointerEvent, SetStateAction } from "react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
@@ -16,6 +16,7 @@ import {
   usePlansQuery
 } from "../../lib/queries";
 import { useProfileId } from "../../lib/profileContext";
+import { raceDistanceOptions } from "../../lib/options";
 import { GoalListEditor } from "../goals/GoalListEditor";
 import type { GoalEditRequest } from "../goals/GoalListEditor";
 import type { GoalDraft } from "../goals/goalDrafts";
@@ -24,6 +25,7 @@ import type {
   GoalMetricDefinition,
   GoalRace,
   MesocyclePhase,
+  RaceDistance,
   PlanWeekSummary,
   ScaffoldPreview,
   TrainingPlan,
@@ -55,6 +57,14 @@ type MesocycleDraft = {
   notes: string;
 };
 
+type NewRaceDraft = {
+  name: string;
+  raceDate: string;
+  distance: RaceDistance;
+};
+
+const NEW_RACE_OPTION = "new";
+
 type PlanEditorState = {
   id?: string;
   mode: "create" | "edit";
@@ -63,6 +73,8 @@ type PlanEditorState = {
   startDate: string;
   endDate: string;
   goalRaceId: string;
+  /** A race typed in while planning; saved together with the plan. */
+  newRace: NewRaceDraft | null;
   notes: string;
   mesocycles: MesocycleDraft[];
   recurringGoals: GoalDraft[];
@@ -122,9 +134,11 @@ export function PlansView({
     () => new Map((selectedPlan?.mesocycles ?? []).map((mesocycle) => [mesocycle.id, mesocycle])),
     [selectedPlan]
   );
-  const planEditorGoalRace = planEditor
-    ? goalRaces.find((goalRace) => goalRace.id === planEditor.goalRaceId) ?? null
-    : null;
+  const planEditorGoalRace: { name: string; raceDate: string } | null = planEditor?.newRace
+    ? { name: planEditor.newRace.name || "New race", raceDate: planEditor.newRace.raceDate }
+    : planEditor
+      ? goalRaces.find((goalRace) => goalRace.id === planEditor.goalRaceId) ?? null
+      : null;
   const hasActiveEditor = Boolean(planEditor);
   // An untouched new-plan form has nothing to lose, so it closes without a discard prompt.
   const hasUnsavedPlanChanges = Boolean(
@@ -219,10 +233,33 @@ export function PlansView({
     setPlanEditor((current) => (current ? { ...current, recurringGoals } : current));
   }
 
-  function changePlanRace(goalRaceId: string) {
-    const goalRace = goalRaces.find((race) => race.id === goalRaceId) ?? null;
+  function changePlanRace(value: string) {
     setSelectedMesocycleIndex(0);
-    setPlanEditor((current) => (current ? changeEditorRace(current, goalRace) : current));
+    if (value === NEW_RACE_OPTION) {
+      setPlanEditor((current) => {
+        if (!current) {
+          return current;
+        }
+        const newRace: NewRaceDraft = { name: "", raceDate: current.endDate, distance: "half_marathon" };
+        return { ...changeEditorRace(current, { raceDate: newRace.raceDate }), newRace };
+      });
+      return;
+    }
+    const goalRace = goalRaces.find((race) => race.id === value) ?? null;
+    setPlanEditor((current) => (current ? { ...changeEditorRace(current, goalRace), newRace: null } : current));
+  }
+
+  function updateNewRace(updates: Partial<NewRaceDraft>) {
+    setPlanEditor((current) => {
+      if (!current?.newRace) {
+        return current;
+      }
+      const newRace = { ...current.newRace, ...updates };
+      const resized = updates.raceDate && updates.raceDate !== current.newRace.raceDate
+        ? changeEditorRace(current, { raceDate: updates.raceDate })
+        : current;
+      return { ...resized, newRace };
+    });
   }
 
   async function savePlan(event: FormEvent<HTMLFormElement>) {
@@ -235,6 +272,15 @@ export function PlansView({
       setSuccess(null);
       return;
     }
+    // A new plan ends the plans it overlaps; say which, since that happens as part of this save.
+    const endedPlans = planEditor.mode === "create"
+      ? plans.filter(
+          (plan) =>
+            plan.status !== "archived" &&
+            plan.startDate <= planEditor.endDate &&
+            plan.endDate >= planEditor.startDate
+        )
+      : [];
     setIsSaving(true);
     try {
       setSuccess(null);
@@ -249,7 +295,16 @@ export function PlansView({
       onSelectPlan(saved.id);
       queryClient.setQueryData(queryKeys.plan(profileId, saved.id), saved);
       closePlanEditor();
-      setSuccess(`${saved.name} was ${planEditor.mode === "edit" ? "updated" : "created"}.`);
+      setSuccess(
+        [
+          `${saved.name} was ${planEditor.mode === "edit" ? "updated" : "created"}.`,
+          ...endedPlans.map((plan) =>
+            plan.startDate >= saved.startDate
+              ? `${plan.name} was replaced.`
+              : `${plan.name} now ends ${formatShortDate(addDays(saved.startDate, -1))}.`
+          )
+        ].join(" ")
+      );
       await queryClient.invalidateQueries({ queryKey: queryKeys.profile(profileId) });
       onPlanApplied();
     } catch (applyError) {
@@ -276,29 +331,6 @@ export function PlansView({
       onPlanApplied();
     } catch (deleteError) {
       setError(deleteError instanceof Error ? deleteError.message : "Could not delete the plan.");
-    }
-  }
-
-  async function archivePlan(plan: TrainingPlan) {
-    if (writesBlocked || isSaving) {
-      return;
-    }
-    setIsSaving(true);
-    setError(null);
-    setSuccess(null);
-    try {
-      const archived = await fetchJson<TrainingPlan>(`/api/plans/${plan.id}`, {
-        method: "PATCH",
-        body: JSON.stringify({ status: "archived" })
-      });
-      queryClient.setQueryData(queryKeys.plan(profileId, archived.id), archived);
-      setSuccess(`${archived.name} archived.`);
-      await queryClient.invalidateQueries({ queryKey: queryKeys.profile(profileId) });
-      onPlanApplied();
-    } catch (archiveError) {
-      setError(archiveError instanceof Error ? archiveError.message : "Could not archive the plan.");
-    } finally {
-      setIsSaving(false);
     }
   }
 
@@ -426,18 +458,54 @@ export function PlansView({
                   <div className="plan-race-row">
                     <select
                       aria-label="Race"
-                      value={planEditor.goalRaceId}
+                      value={planEditor.newRace ? NEW_RACE_OPTION : planEditor.goalRaceId}
                       onChange={(event) => changePlanRace(event.target.value)}
                     >
-                      <option value="">No race · date range</option>
+                      <option value="">No race</option>
                       {goalRaces.map((goalRace) => (
                         <option key={goalRace.id} value={goalRace.id}>
                           {goalRace.name} · {formatShortDate(goalRace.raceDate)}
                         </option>
                       ))}
+                      <option value={NEW_RACE_OPTION}>New race…</option>
                     </select>
                   </div>
                 </div>
+                {planEditor.newRace ? (
+                  <div className="plan-new-race plan-form-grid-span">
+                    <label>
+                      <span>Race name</span>
+                      <input
+                        autoFocus
+                        value={planEditor.newRace.name}
+                        onChange={(event) => updateNewRace({ name: event.target.value })}
+                        onInvalid={() => setPlanDetailsOpen(true)}
+                        required
+                      />
+                    </label>
+                    <label>
+                      <span>Race day</span>
+                      <input
+                        type="date"
+                        value={planEditor.newRace.raceDate}
+                        onChange={(event) => event.target.value && updateNewRace({ raceDate: event.target.value })}
+                        onInvalid={() => setPlanDetailsOpen(true)}
+                        required
+                      />
+                    </label>
+                    <label>
+                      <span>Distance</span>
+                      <select
+                        value={planEditor.newRace.distance}
+                        onChange={(event) => updateNewRace({ distance: event.target.value as RaceDistance })}
+                      >
+                        {raceDistanceOptions.map((option) => (
+                          <option key={option.value} value={option.value}>{option.label}</option>
+                        ))}
+                      </select>
+                    </label>
+                  </div>
+                ) : null}
                 <label>
                   <span>Start date</span>
                   <input
@@ -448,23 +516,19 @@ export function PlansView({
                     required
                   />
                 </label>
-                <label>
-                  <span>End date</span>
-                  <input
-                    type="date"
-                    value={planEditor.endDate}
-                    onChange={(event) => updatePlanEndDate(setPlanEditor, event.target.value)}
-                    readOnly={Boolean(planEditorGoalRace)}
-                    aria-describedby={planEditorGoalRace ? "plan-end-date-help" : undefined}
-                    onInvalid={() => setPlanDetailsOpen(true)}
-                    required
-                  />
-                  {planEditorGoalRace ? (
-                    <small id="plan-end-date-help">
-                      Derived from {planEditorGoalRace.name} race day.
-                    </small>
-                  ) : null}
-                </label>
+                {/* With a race, race day is the end of the plan. */}
+                {hasRace(planEditor) ? null : (
+                  <label>
+                    <span>End date</span>
+                    <input
+                      type="date"
+                      value={planEditor.endDate}
+                      onChange={(event) => updatePlanEndDate(setPlanEditor, event.target.value)}
+                      onInvalid={() => setPlanDetailsOpen(true)}
+                      required
+                    />
+                  </label>
+                )}
                 {planEditor.description || descriptionEditorOpen ? (
                   <label className="plan-form-grid-span">
                     <span>Description</span>
@@ -493,8 +557,8 @@ export function PlansView({
               <div className="section-title-row">
                 <strong>Training phases</strong>
                 <span>
-                  {planEditor.mesocycles.length} phases
-                  {planEditorGoalRace ? ` · race milestone ${formatShortDate(planEditorGoalRace.raceDate)}` : ""}
+                  {planEditor.mesocycles.length} {planEditor.mesocycles.length === 1 ? "phase" : "phases"}
+                  {planEditorGoalRace ? ` · race ${formatShortDate(planEditorGoalRace.raceDate)}` : ""}
                 </span>
               </div>
               <button
@@ -584,10 +648,6 @@ export function PlansView({
             <div className="plans-toolbar-actions">
               {selectedPlan.status !== "archived" ? (
                 <>
-                  <button type="button" className="ghost-button" onClick={() => archivePlan(selectedPlan)} disabled={writesBlocked || isSaving}>
-                    <Archive size={16} />
-                    {isSaving ? "Archiving…" : "Archive plan"}
-                  </button>
                   <button type="button" className="ghost-button" onClick={() => openEditPlan(selectedPlan)} disabled={writesBlocked || isSaving}>
                     <Pencil size={16} />
                     Edit plan
@@ -603,7 +663,7 @@ export function PlansView({
             <summary>
               <span>
                 <strong>Full plan timeline</strong>
-                <small>{selectedPlan.weekSummaries.length} weeks across {selectedPlan.mesocycles.length} phases</small>
+                <small>{selectedPlan.weekSummaries.length} {selectedPlan.weekSummaries.length === 1 ? "week" : "weeks"} across {selectedPlan.mesocycles.length} {selectedPlan.mesocycles.length === 1 ? "phase" : "phases"}</small>
               </span>
               <ChevronDown size={16} aria-hidden="true" />
             </summary>
@@ -1358,13 +1418,21 @@ function buildDefaultPlanEditor(goalRace: GoalRace | null): PlanEditorState {
     startDate,
     endDate,
     goalRaceId: goalRace?.id ?? "",
+    newRace: null,
     notes: "",
     mesocycles: generateMesocycles(startDate, endDate, goalRace),
     recurringGoals: []
   };
 }
 
-function changeEditorRace(editor: PlanEditorState, goalRace: GoalRace | null): PlanEditorState {
+function hasRace(editor: PlanEditorState) {
+  return Boolean(editor.goalRaceId || editor.newRace);
+}
+
+function changeEditorRace(
+  editor: PlanEditorState,
+  goalRace: { id?: string; raceDate: string } | null
+): PlanEditorState {
   const goalRaceId = goalRace?.id ?? "";
   const endDate = goalRace?.raceDate ?? normalizeToSunday(editor.endDate);
   const startDate = endDate < editor.startDate ? normalizeToMonday(endDate) : editor.startDate;
@@ -1384,6 +1452,7 @@ function planToEditor(plan: TrainingPlan): PlanEditorState {
     startDate: plan.startDate,
     endDate: plan.endDate,
     goalRaceId: plan.goalRaceId ?? "",
+    newRace: null,
     notes: plan.notes,
     mesocycles: plan.mesocycles.map((mesocycle) => ({
       id: mesocycle.id,
@@ -1480,7 +1549,8 @@ function planPayload(
   return {
     name: editor.name,
     description: editor.description,
-    goalRaceId: editor.goalRaceId || null,
+    goalRaceId: editor.newRace ? null : editor.goalRaceId || null,
+    goalRace: editor.newRace,
     startDate: editor.startDate,
     endDate: editor.endDate,
     status: "active",
@@ -1510,6 +1580,8 @@ function planPreviewPayload(editor: PlanEditorState) {
   const payload = planPayload({ ...editor, recurringGoals: [] }, new Map());
   return {
     ...payload,
+    // Only the race day shapes the preview, so an unnamed new race still previews.
+    goalRace: payload.goalRace ? { ...payload.goalRace, name: payload.goalRace.name || "Race" } : null,
     name: "Training plan preview",
     description: "",
     notes: "",
@@ -1593,7 +1665,7 @@ function resizeMesocycleLength(
     }
     const nextWeekCount = Math.max(1, weekCount);
     if (index === current.mesocycles.length - 1) {
-      if (current.goalRaceId) {
+      if (hasRace(current)) {
         if (current.mesocycles.length === 1) {
           const startDate = addDays(normalizeToMonday(current.endDate), -(nextWeekCount - 1) * 7);
           return {
@@ -1646,7 +1718,7 @@ function updatePlanEndDate(
     if (!current) {
       return current;
     }
-    if (current.goalRaceId) {
+    if (hasRace(current)) {
       return current;
     }
     if (current.mesocycles.length === 0) {
@@ -1666,10 +1738,10 @@ function updatePlanStartDate(
       return current;
     }
     const startDate =
-      current.goalRaceId && requestedStartDate > current.endDate
+      hasRace(current) && requestedStartDate > current.endDate
         ? normalizeToMonday(current.endDate)
         : requestedStartDate;
-    if (current.goalRaceId) {
+    if (hasRace(current)) {
       return resizePlanToDateRange(current, startDate, current.endDate);
     }
     if (current.mesocycles.length === 0) {
@@ -1792,7 +1864,7 @@ function reflowMesocycles(
   editor: PlanEditorState,
   startDate: string,
   weekCounts: number[],
-  fixedEndDate: string | null = editor.goalRaceId ? editor.endDate : null
+  fixedEndDate: string | null = hasRace(editor) ? editor.endDate : null
 ) {
   let cursor = startDate;
   const nextMesocycles = editor.mesocycles.map((mesocycle, index) => {
@@ -1842,7 +1914,7 @@ function addMesocycle(setPlanEditor: Dispatch<SetStateAction<PlanEditorState | n
     if (!current) {
       return current;
     }
-    if (current.goalRaceId) {
+    if (hasRace(current)) {
       const reversedSplitIndex = [...current.mesocycles].reverse().findIndex(
         (mesocycle) => weeksBetween(mesocycle.startDate, addDays(mesocycle.endDate, 1)) > 1
       );
@@ -1911,7 +1983,7 @@ function addMesocycle(setPlanEditor: Dispatch<SetStateAction<PlanEditorState | n
 
 function canAddMesocycle(editor: PlanEditorState) {
   return (
-    !editor.goalRaceId ||
+    !hasRace(editor) ||
     editor.mesocycles.some(
       (mesocycle) => weeksBetween(mesocycle.startDate, addDays(mesocycle.endDate, 1)) > 1
     )

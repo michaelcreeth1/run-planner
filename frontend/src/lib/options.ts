@@ -1,4 +1,5 @@
 import type {
+  RaceDistance,
   WeekGoalCategory,
   WeekGoalEvaluationMode,
   WeekGoalStatus,
@@ -196,4 +197,12 @@ export const weekPurposes: Array<{
     meaning: "Define the purpose manually.",
     loadDirection: "User chooses"
   }
+];
+
+export const raceDistanceOptions: Array<{ value: RaceDistance; label: string }> = [
+  { value: "5k", label: "5K" },
+  { value: "10k", label: "10K" },
+  { value: "half_marathon", label: "Half marathon" },
+  { value: "marathon", label: "Marathon" },
+  { value: "other", label: "Other" }
 ];

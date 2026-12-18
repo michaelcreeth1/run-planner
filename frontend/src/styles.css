@@ -7824,6 +7824,19 @@ article.activity-table-row:has(.activity-open-week:focus-visible) {
   background: var(--bg-subtle);
 }
 
+/* Name, race day and distance for a race typed in while planning. */
+.plan-new-race {
+  display: grid;
+  gap: 0.85rem;
+  grid-template-columns: minmax(180px, 1.4fr) repeat(2, minmax(150px, 1fr));
+}
+
+@media (max-width: 720px) {
+  .plan-new-race {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
 .plan-race-row {
   display: flex;
   align-items: center;
