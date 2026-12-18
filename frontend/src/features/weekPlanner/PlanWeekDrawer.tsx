@@ -699,18 +699,22 @@ export function PlanWeekDrawer({
                 ))}
               </div>
             ) : (
-              <div className="plan-check-clear">
-                <CheckCircle2 className="rule-status-icon" size={17} />
+              <div className={`plan-check-clear${remainingGap ? " plan-check-clear--short" : ""}`}>
+                {remainingGap ? (
+                  <AlertTriangle className="rule-status-icon" size={17} />
+                ) : (
+                  <CheckCircle2 className="rule-status-icon" size={17} />
+                )}
                 <div>
                   <strong>
                     {remainingGap
-                      ? "Projected finish is below target"
+                      ? "Short of this week's target"
                       : sharedPendingCount
                         ? "On track so far"
                         : "All met"}
                   </strong>
                   {remainingGap ? (
-                    <small>Add {formatNumber(remainingGap)} mi to reach this week's target.</small>
+                    <small>Add {formatNumber(remainingGap)} mi to reach it.</small>
                   ) : null}
                 </div>
               </div>

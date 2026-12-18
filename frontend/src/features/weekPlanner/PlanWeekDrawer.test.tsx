@@ -90,6 +90,20 @@ describe("PlanWeekDrawer", () => {
     expect(saved.workouts.find((workout) => workout.id === "remaining")?.plannedDistance).toBe("7");
     expect(planWeekDraftToPayload(saved, week).workouts.map((workout) => workout.plannedDistance)).toEqual([5, 7]);
   });
+  it("shows a week short of its target as a warning, not as met", () => {
+    const weekStartDate = addDays(startOfWeek(new Date()), 7);
+    const draft: PlanWeekDraft = {
+      ...mismatchedDraft(), weekStartDate, weekEndDate: addDays(weekStartDate, 6),
+      weekState: "future", hasExistingPlan: false, workouts: [], goals: []
+    };
+    const week: TrainingWeek = { ...priorTrainingWeek(weekStartDate, 0), id: draft.weekId, weekState: "future", targetMileage: 40, workouts: [] };
+    render(<PlannerHarness initialDraft={draft} onSave={vi.fn()} weekStack={{ [weekStartDate]: week }} />);
+
+    const status = screen.getByText("Short of this week's target").closest(".plan-check-clear");
+    expect(status).toHaveClass("plan-check-clear--short");
+    expect(screen.getByText("Add 40 mi to reach it.")).toBeVisible();
+    expect(screen.queryByText("All met")).not.toBeInTheDocument();
+  });
   it("matches its title to unplanned and already-planned current weeks", () => {
     const draft = { ...mismatchedDraft(), weekState: "current" as const, hasExistingPlan: false };
     const props = {

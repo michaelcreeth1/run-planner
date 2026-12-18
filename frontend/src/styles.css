@@ -4121,6 +4121,12 @@ dt {
   padding: 8px 10px;
 }
 
+.plan-check-clear--short {
+  background: var(--tint-warning-bg);
+  border-color: var(--tint-warning-border);
+  color: var(--tint-warning-text);
+}
+
 .plan-check-clear > div {
   display: grid;
   gap: 1px;
@@ -4203,7 +4209,8 @@ dt {
   flex-shrink: 0;
 }
 
-.rule-row--mismatch .rule-status-icon {
+.rule-row--mismatch .rule-status-icon,
+.plan-check-clear--short .rule-status-icon {
   color: var(--tint-warning-text);
 }
 
