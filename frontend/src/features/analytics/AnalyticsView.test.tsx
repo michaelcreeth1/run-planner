@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { AnalyticsView } from "./AnalyticsView";
@@ -35,5 +35,32 @@ describe("AnalyticsView chart controls", () => {
     expect(screen.getByText("This week's projected finish")).toBeVisible();
     expect(screen.getByText("This week target")).toBeVisible();
     expect(screen.getByRole("button", { name: "Open target mileage of 28 miles for week of Jul 13" })).toBeVisible();
+  });
+
+  it("shows a week's mileage when the pointer is over the chart", () => {
+    // jsdom has no PointerEvent; a MouseEvent carries the same pointer position.
+    if (!("PointerEvent" in window)) {
+      Object.defineProperty(window, "PointerEvent", { configurable: true, value: MouseEvent });
+    }
+    const { container } = render(
+      <AnalyticsView analytics={analytics} futureWeeks={4} isLoading={false} lookbackWeeks={12} onSelectWeek={vi.fn()} setFutureWeeks={vi.fn()} setLookbackWeeks={vi.fn()} />
+    );
+    const graphic = container.querySelector(".mileage-chart-graphic") as HTMLElement;
+    graphic.getBoundingClientRect = () => ({ left: 0, top: 0, width: 960, height: 360, right: 960, bottom: 360, x: 0, y: 0, toJSON: () => ({}) });
+
+    fireEvent.pointerMove(graphic, { clientX: 60, clientY: 200 });
+    const tooltip = container.querySelector(".mileage-chart-tooltip") as HTMLElement;
+    expect(within(tooltip).getByText("Week of Jul 6")).toBeInTheDocument();
+    expect(within(tooltip).getByText("Actual").nextSibling).toHaveTextContent("18 mi");
+    expect(within(tooltip).getByText("Target").nextSibling).toHaveTextContent("20 mi");
+
+    fireEvent.pointerMove(graphic, { clientX: 900, clientY: 200 });
+    const current = container.querySelector(".mileage-chart-tooltip") as HTMLElement;
+    expect(within(current).getByText("This week")).toBeInTheDocument();
+    expect(within(current).getByText("Projected").nextSibling).toHaveTextContent("22 mi");
+    expect(within(current).getByText("Target").nextSibling).toHaveTextContent("28 mi");
+
+    fireEvent.pointerLeave(graphic);
+    expect(container.querySelector(".mileage-chart-tooltip")).not.toBeInTheDocument();
   });
 });
