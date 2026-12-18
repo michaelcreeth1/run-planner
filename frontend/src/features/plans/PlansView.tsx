@@ -29,6 +29,7 @@ import type {
   PlanWeekSummary,
   ScaffoldPreview,
   TrainingPlan,
+  TrainingPlanSummary,
   WeekGoalMetric
 } from "../../types/domain";
 
@@ -140,6 +141,7 @@ export function PlansView({
       ? goalRaces.find((goalRace) => goalRace.id === planEditor.goalRaceId) ?? null
       : null;
   const hasActiveEditor = Boolean(planEditor);
+  const planEditorOverlaps = planEditor ? overlappedPlans(plans, planEditor) : [];
   // An untouched new-plan form has nothing to lose, so it closes without a discard prompt.
   const hasUnsavedPlanChanges = Boolean(
     planEditor && serializePlanEditor(planEditor) !== planEditorBaseline
@@ -272,15 +274,7 @@ export function PlansView({
       setSuccess(null);
       return;
     }
-    // A new plan ends the plans it overlaps; say which, since that happens as part of this save.
-    const endedPlans = planEditor.mode === "create"
-      ? plans.filter(
-          (plan) =>
-            plan.status !== "archived" &&
-            plan.startDate <= planEditor.endDate &&
-            plan.endDate >= planEditor.startDate
-        )
-      : [];
+    const endedPlans = overlappedPlans(plans, planEditor);
     setIsSaving(true);
     try {
       setSuccess(null);
@@ -298,8 +292,8 @@ export function PlansView({
       setSuccess(
         [
           `${saved.name} was ${planEditor.mode === "edit" ? "updated" : "created"}.`,
-          ...endedPlans.map((plan) =>
-            plan.startDate >= saved.startDate
+          ...endedPlans.map(({ plan, replaced }) =>
+            replaced
               ? `${plan.name} was replaced.`
               : `${plan.name} now ends ${formatShortDate(addDays(saved.startDate, -1))}.`
           )
@@ -369,14 +363,13 @@ export function PlansView({
           <div className="plan-form-header">
             <div>
               <strong>
-                {planEditor.mode === "edit" ? "Edit training plan" : "Create training plan"}
+                {planEditor.mode === "edit" ? "Edit plan" : "New plan"}
                 {planEditorGoalRace ? ` for ${planEditorGoalRace.name}` : ""}
               </strong>
-              {planEditorGoalRace ? (
-                <span>{formatShortDate(planEditorGoalRace.raceDate)}</span>
-              ) : (
-                <span>Date range only</span>
-              )}
+              {planEditorGoalRace ? <span>{formatShortDate(planEditorGoalRace.raceDate)}</span> : null}
+              {planEditorOverlaps.length > 0 ? (
+                <p className="plan-form-consequence">{describeOverlaps(planEditorOverlaps, planEditor.startDate)}</p>
+              ) : null}
             </div>
             <div className="plan-form-header-actions">
               <span
@@ -384,7 +377,7 @@ export function PlansView({
                 role="status"
                 aria-live="polite"
               >
-                {hasUnsavedPlanChanges ? "Unsaved changes" : planEditor.mode === "create" ? "Not created yet" : "No unsaved changes"}
+                {hasUnsavedPlanChanges ? "Unsaved changes" : ""}
               </span>
               <div className="plan-form-action-buttons" role="group" aria-label="Plan editor actions">
                 {planEditor.mode === "edit" && planEditor.id ? (
@@ -428,7 +421,7 @@ export function PlansView({
                   </div>
                   <div className="plan-details-summary-item">
                     <span>Race</span>
-                    <strong>{planEditorGoalRace?.name ?? "Date-range plan"}</strong>
+                    <strong>{planEditorGoalRace?.name ?? "No race"}</strong>
                   </div>
                   <div className="plan-details-summary-item">
                     <span>Dates</span>
@@ -674,7 +667,7 @@ export function PlansView({
               </div>
               <div>
                 <span>Race</span>
-                <strong>{selectedPlan.goalRace?.name ?? "Date-range plan"}</strong>
+                <strong>{selectedPlan.goalRace?.name ?? "No race"}</strong>
               </div>
               <div>
                 <span>Target pace</span>
@@ -715,7 +708,7 @@ export function PlansView({
                       <button
                         key={week.weekStartDate}
                         type="button"
-                        className={`plan-week-bar ${week.hasManualOverride ? "plan-week-bar--manual" : ""} ${isCurrentWeek ? "plan-week-bar--current" : ""}`}
+                        className={`plan-week-bar ${isEditedWeek(week) ? "plan-week-bar--manual" : ""} ${isCurrentWeek ? "plan-week-bar--current" : ""}`}
                         onClick={() => onSelectWeek(week.weekStartDate)}
                       >
                         <span className="plan-week-bar-label">
@@ -723,6 +716,7 @@ export function PlansView({
                             W{index + 1} · {formatShortDate(week.weekStartDate)}
                           </span>
                           {week.isDownWeek ? <em className="plan-week-bar-flag">Down</em> : null}
+                          {isEditedWeek(week) ? <em className="plan-week-bar-flag plan-week-bar-flag--edited">Edited</em> : null}
                         </span>
                         <strong>{formatTargetMileage(week.targetMileage)}</strong>
                       </button>
@@ -846,8 +840,25 @@ function MesocycleTimelineEditor({
   setEditor: Dispatch<SetStateAction<PlanEditorState | null>>;
 }) {
   const [drag, setDrag] = useState<{ boundaryIndex: number; pointerId: number; rect: DOMRect } | null>(null);
+  const scaleRef = useRef<HTMLDivElement>(null);
+  const [scaleWidth, setScaleWidth] = useState(640);
   const weekStarts = enumerateWeeks(editor.startDate, editor.endDate);
   const totalWeeks = Math.max(weeksBetween(editor.startDate, addDays(editor.endDate, 1)), 1);
+  const labelStep = scaleLabelStep(scaleWidth, totalWeeks);
+
+  useEffect(() => {
+    const element = scaleRef.current;
+    if (!element || typeof ResizeObserver === "undefined") {
+      return;
+    }
+    const observer = new ResizeObserver(([entry]) => {
+      if (entry.contentRect.width > 0) {
+        setScaleWidth(entry.contentRect.width);
+      }
+    });
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, []);
   const boundaryPositions = mesocycleBoundaryPositions(editor);
   const draggableBoundaries = boundaryPositions
     .map((boundaryWeek, boundaryIndex) => ({ boundaryIndex, boundaryWeek }))
@@ -898,12 +909,24 @@ function MesocycleTimelineEditor({
 
   return (
     <div className="mesocycle-timeline-editor">
-      <div className="mesocycle-timeline-scale">
-        {weekStarts.map((weekStart, index) => (
-          <span key={weekStart} style={{ left: `${(index / totalWeeks) * 100}%` }}>
-            {index % 2 === 0 || weekStarts.length <= 8 ? formatShortDate(weekStart) : ""}
-          </span>
-        ))}
+      <div className="mesocycle-timeline-scale" ref={scaleRef}>
+        {weekStarts.map((weekStart, index) => {
+          if (index % labelStep !== 0) {
+            return null;
+          }
+          const position = index / totalWeeks;
+          // Keep the outer labels inside the track instead of centring them on its edges.
+          const anchor = position < 0.08 ? "start" : position > 0.85 ? "end" : null;
+          return (
+            <span
+              key={weekStart}
+              className={anchor ? `mesocycle-timeline-scale-${anchor}` : undefined}
+              style={{ left: `${position * 100}%` }}
+            >
+              {formatShortDate(weekStart)}
+            </span>
+          );
+        })}
       </div>
       <div className="mesocycle-timeline-track" style={{ "--week-count": totalWeeks } as CSSProperties}>
         {editor.mesocycles.map((mesocycle, index) => {
@@ -1026,10 +1049,6 @@ function MesocycleInspector({
   const selectedWeekCount = Math.max(1, weeksBetween(selected.startDate, addDays(selected.endDate, 1)));
   const longRunStartAuto = autoLongRun(selected.targetMileageStart);
   const longRunEndAuto = autoLongRun(selected.targetMileageEnd);
-  const hasLongRunOverride =
-    optionalNumber(selected.longRunStart) !== null || optionalNumber(selected.longRunEnd) !== null;
-  const longRunStartEffective = optionalNumber(selected.longRunStart) ?? longRunStartAuto;
-  const longRunEndEffective = optionalNumber(selected.longRunEnd) ?? longRunEndAuto;
   const selectedPreviewWeeks = (preview?.weekSummaries ?? [])
     .map((week, globalIndex) => ({ globalIndex, week }))
     .filter(
@@ -1166,12 +1185,6 @@ function MesocycleInspector({
           </select>
         </label>
       </div>
-      {longRunStartEffective !== null || longRunEndEffective !== null ? (
-        <p className="mesocycle-auto-hint">
-          Long run {longRunStartEffective ?? "–"} → {longRunEndEffective ?? "–"} mi ·{" "}
-          {hasLongRunOverride ? "custom" : "auto"}
-        </p>
-      ) : null}
       <details className="mesocycle-advanced">
         <summary>
           <ChevronDown size={14} />
@@ -1258,14 +1271,15 @@ function MesocycleInspector({
                 <div className="mesocycle-week-preview-card-heading">
                   <span>W{globalIndex + 1} · {formatShortDate(week.weekStartDate)}</span>
                   {week.isDownWeek ? <em className="plan-week-bar-flag">Down</em> : null}
+                  {isEditedWeek(week) ? <em className="plan-week-bar-flag plan-week-bar-flag--edited">Edited</em> : null}
                 </div>
                 <dl className="mesocycle-week-preview-targets">
-                  <div>
+                  <div className={editedMileage(week) ? "mesocycle-week-preview-target--edited" : undefined}>
                     <dt>Mileage</dt>
                     <dd>{formatTargetMileage(week.targetMileage)}</dd>
                   </div>
                   {week.targetLongRunDistance !== null ? (
-                    <div>
+                    <div className={editedLongRun(week) ? "mesocycle-week-preview-target--edited" : undefined}>
                       <dt>Long run</dt>
                       <dd>{formatTargetMileage(week.targetLongRunDistance)}</dd>
                     </div>
@@ -1290,6 +1304,47 @@ type PlanWeekGroup = {
   name: string | null;
   weeks: Array<{ week: PlanWeekSummary; index: number }>;
 };
+
+/**
+ * The live plans a new plan overlaps. Saving it ends each one the Sunday before it starts, or
+ * replaces it outright if it would not have begun yet (end_overlapping_plans on the server).
+ */
+function overlappedPlans(plans: TrainingPlanSummary[], editor: PlanEditorState) {
+  if (editor.mode !== "create") {
+    return [];
+  }
+  return plans
+    .filter(
+      (plan) =>
+        plan.status !== "archived" && plan.startDate <= editor.endDate && plan.endDate >= editor.startDate
+    )
+    .sort((left, right) => left.startDate.localeCompare(right.startDate))
+    .map((plan) => ({ plan, replaced: plan.startDate >= editor.startDate }));
+}
+
+function describeOverlaps(overlaps: ReturnType<typeof overlappedPlans>, startDate: string) {
+  const ended = overlaps
+    .filter(({ replaced }) => !replaced)
+    .map(({ plan }) => `Ends ${plan.name} on ${formatShortDate(addDays(startDate, -1))}`);
+  const replacedNames = overlaps.filter(({ replaced }) => replaced).map(({ plan }) => plan.name);
+  const replaced = replacedNames.length
+    ? [`Replaces ${[replacedNames.slice(0, -1).join(", "), replacedNames.at(-1)].filter(Boolean).join(" and ")}`]
+    : [];
+  return [...ended, ...replaced].join(" · ");
+}
+
+// A target set on the week itself, which the plan keeps instead of its own.
+function editedMileage(week: PlanWeekSummary) {
+  return week.targetMileageSource === "manual" && week.targetMileage !== null;
+}
+
+function editedLongRun(week: PlanWeekSummary) {
+  return week.targetLongRunSource === "manual" && week.targetLongRunDistance !== null;
+}
+
+function isEditedWeek(week: PlanWeekSummary) {
+  return editedMileage(week) || editedLongRun(week);
+}
 
 function groupWeeksByMesocycle(weeks: PlanWeekSummary[]): PlanWeekGroup[] {
   const groups: PlanWeekGroup[] = [];
@@ -2078,6 +2133,16 @@ function weeksBetween(startDate: string, endDate: string) {
 
 function clamp(value: number, min: number, max: number) {
   return Math.min(Math.max(value, min), max);
+}
+
+// Every week, or every 2nd, 4th… so date labels (about 45px wide, the outer ones flush with an edge) never touch.
+function scaleLabelStep(width: number, totalWeeks: number) {
+  const weekWidth = width / Math.max(totalWeeks, 1);
+  let step = 1;
+  while (weekWidth * step < 72 && step < totalWeeks) {
+    step *= 2;
+  }
+  return step;
 }
 
 function weekIndexFromClientX(clientX: number, rect: DOMRect, totalWeeks: number) {

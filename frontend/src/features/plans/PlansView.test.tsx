@@ -664,7 +664,7 @@ describe("PlansView", () => {
     expect(screen.getByRole("button", { name: "Save changes" })).toBeVisible();
     expect(screen.getByRole("button", { name: "Cancel" })).toBeVisible();
     expect(screen.getByRole("button", { name: "Delete plan" })).toBeVisible();
-    expect(screen.getByText("No unsaved changes")).toBeVisible();
+    expect(screen.queryByText("Unsaved changes")).not.toBeInTheDocument();
     expect(screen.queryByRole("region", { name: "Delete training plan" })).not.toBeInTheDocument();
 
     await user.click(screen.getByText("Edit plan details"));
@@ -693,7 +693,7 @@ describe("PlansView", () => {
     renderPlansView();
 
     await user.click(await screen.findByRole("button", { name: "New plan" }));
-    expect(screen.getByText("Not created yet")).toBeVisible();
+    expect(screen.queryByText("Unsaved changes")).not.toBeInTheDocument();
     const untouched = new Event("beforeunload", { cancelable: true });
     expect(window.dispatchEvent(untouched)).toBe(true);
 
@@ -835,7 +835,7 @@ describe("PlansView", () => {
       metricKey: "rest_day_count"
     });
 
-    expect(await screen.findByText("Edit training plan")).toBeVisible();
+    expect(await screen.findByText("Edit plan", { selector: "strong" })).toBeVisible();
     const metric = await screen.findByLabelText("Metric");
     expect(metric).toHaveValue("rest_day_count");
     expect(screen.getByLabelText("Goal scope")).toHaveValue("build");
@@ -962,6 +962,7 @@ describe("PlansView", () => {
     renderPlansView();
 
     await user.click(await screen.findByRole("button", { name: "New plan" }));
+    expect(screen.getByText(/^Ends Autumn Half plan on /)).toBeVisible();
     const actions = screen.getByRole("group", { name: "Plan editor actions" });
     await user.click(within(actions).getByRole("button", { name: "Create plan" }));
 
@@ -991,9 +992,66 @@ describe("PlansView", () => {
     await user.click(await screen.findByRole("button", { name: "New plan" }));
     fireEvent.change(screen.getByLabelText("Start date"), { target: { value: "2027-01-20" } });
     fireEvent.change(screen.getByLabelText("End date"), { target: { value: "2027-03-14" } });
+    expect(screen.getByText("Ends Autumn Half plan on Jan 17")).toBeVisible();
     const actions = screen.getByRole("group", { name: "Plan editor actions" });
     await user.click(within(actions).getByRole("button", { name: "Create plan" }));
 
     expect(await screen.findByText("Spring build was created. Autumn Half plan now ends Jan 17.")).toBeVisible();
+  });
+
+  it("names every plan a new plan would replace before it is created, and nothing once it no longer overlaps", async () => {
+    const user = userEvent.setup();
+    const plans = [
+      { ...makePlan(), id: "plan-a", name: "Winter base", startDate: "2027-02-01", endDate: "2027-02-28" },
+      { ...makePlan(), id: "plan-b", name: "Spring build", startDate: "2027-03-01", endDate: "2027-03-28" },
+      { ...makePlan(), id: "plan-c", name: "Old plan", startDate: "2027-02-01", endDate: "2027-03-28", status: "archived" as const }
+    ];
+    server.use(
+      http.get(apiUrl("/api/plans"), () => HttpResponse.json(plans)),
+      http.get(apiUrl("/api/plans/:planId"), () => HttpResponse.json(plans[0])),
+      http.get(apiUrl("/api/goal-races"), () => HttpResponse.json([]))
+    );
+    renderPlansView();
+
+    await user.click(await screen.findByRole("button", { name: "New plan" }));
+    fireEvent.change(screen.getByLabelText("Start date"), { target: { value: "2027-02-01" } });
+    fireEvent.change(screen.getByLabelText("End date"), { target: { value: "2027-03-28" } });
+    expect(screen.getByText("Replaces Winter base and Spring build")).toBeVisible();
+
+    fireEvent.change(screen.getByLabelText("Start date"), { target: { value: "2027-04-05" } });
+    fireEvent.change(screen.getByLabelText("End date"), { target: { value: "2027-05-02" } });
+    expect(screen.queryByText(/^Replaces|^Ends/)).not.toBeInTheDocument();
+  });
+
+  it("marks generated weeks that keep a target set on the week itself", async () => {
+    const user = userEvent.setup();
+    server.use(
+      http.get(apiUrl("/api/plans"), () => HttpResponse.json([])),
+      http.get(apiUrl("/api/goal-races"), () => HttpResponse.json([])),
+      http.post(apiUrl("/api/plans/preview"), async ({ request }) => {
+        const payload = await request.json() as { mesocycles: Array<{ startDate: string }> };
+        const start = payload.mesocycles[0].startDate;
+        return HttpResponse.json(
+          previewResponse([
+            makeWeekSummary(start, {
+              targetLongRunDistance: 10,
+              targetLongRunSource: "manual",
+              hasManualOverride: true
+            }),
+            makeWeekSummary(addDays(start, 7), { targetLongRunDistance: 8.2 })
+          ])
+        );
+      })
+    );
+    renderPlansView();
+
+    await user.click(await screen.findByRole("button", { name: "New plan" }));
+
+    const preview = await screen.findByRole("region", { name: "Generated week preview" });
+    const [edited, generated] = await within(preview).findAllByRole("listitem");
+    expect(within(edited).getByText("Edited")).toBeVisible();
+    expect(within(edited).getByText("10 mi").parentElement).toHaveClass("mesocycle-week-preview-target--edited");
+    expect(within(edited).getByText("20 mi").parentElement).not.toHaveClass("mesocycle-week-preview-target--edited");
+    expect(within(generated).queryByText("Edited")).not.toBeInTheDocument();
   });
 });

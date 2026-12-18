@@ -7744,12 +7744,23 @@ article.activity-table-row:has(.activity-open-week:focus-visible) {
   white-space: nowrap;
 }
 
+.plan-form-save-state:empty {
+  display: none;
+}
+
 .plan-form-save-state::before {
   background: var(--text-muted);
   border-radius: 999px;
   content: "";
   height: 0.42rem;
   width: 0.42rem;
+}
+
+/* What saving a new plan does to the plans it overlaps. */
+.plan-form > .plan-form-header .plan-form-consequence {
+  color: var(--tint-warning-text);
+  font-size: 0.82rem;
+  margin: 0;
 }
 
 .plan-form-save-state--dirty {
@@ -8043,6 +8054,11 @@ article.activity-table-row:has(.activity-open-week:focus-visible) {
     font-size: 0;
   }
 
+  /* Open, the row has room to say what it does; a bare chevron reads as nothing. */
+  .plan-details-disclosure[open] .plan-details-summary-action {
+    font-size: 0.86rem;
+  }
+
   .plan-details-summary-action svg {
     width: 18px;
     height: 18px;
@@ -8076,11 +8092,11 @@ article.activity-table-row:has(.activity-open-week:focus-visible) {
   white-space: nowrap;
 }
 
-.mesocycle-timeline-scale span:first-child {
+.mesocycle-timeline-scale span.mesocycle-timeline-scale-start {
   transform: translateX(0);
 }
 
-.mesocycle-timeline-scale span:last-child {
+.mesocycle-timeline-scale span.mesocycle-timeline-scale-end {
   transform: translateX(-100%);
 }
 
@@ -8269,12 +8285,6 @@ article.activity-table-row:has(.activity-open-week:focus-visible) {
 .mesocycle-mileage-inputs > span {
   flex: none;
   color: var(--text-secondary);
-}
-
-.mesocycle-auto-hint {
-  margin: -0.25rem 0 0;
-  color: var(--text-secondary);
-  font-size: 0.82rem;
 }
 
 .mesocycle-advanced {
@@ -9166,6 +9176,21 @@ article.activity-table-row:has(.activity-open-week:focus-visible) {
   border: 1px solid var(--tint-success-border);
   background: var(--tint-success-bg);
   color: var(--tint-success-text);
+}
+
+.plan-week-bar-flag + .plan-week-bar-flag {
+  margin-left: 0;
+}
+
+/* A target set on the week itself, which the plan keeps. */
+.plan-week-bar-flag--edited {
+  border-color: var(--tint-warning-border);
+  background: var(--tint-warning-bg);
+  color: var(--tint-warning-text);
+}
+
+.mesocycle-week-preview-target--edited dd {
+  color: var(--tint-warning-text);
 }
 
 .plan-week-bar--manual {
