@@ -637,7 +637,7 @@ describe("App authentication states", () => {
 
     const navigation = await screen.findByRole("navigation", { name: "Primary navigation" });
     await user.click(within(navigation).getByRole("button", { name: "Plan" }));
-    await user.click(await screen.findByRole("button", { name: "Create training plan" }));
+    await user.click(await screen.findByRole("button", { name: "New plan" }));
 
     const planDetails = screen.getByText("Hide plan details").closest("details");
     expect(planDetails).not.toBeNull();
@@ -835,7 +835,7 @@ describe("App profile request scope", () => {
 
     const primaryNavigation = await screen.findByRole("navigation", { name: "Primary navigation" });
     await user.click(within(primaryNavigation).getByRole("button", { name: "Plan" }));
-    await user.click(await screen.findByRole("button", { name: "Create training plan" }));
+    await user.click(await screen.findByRole("button", { name: "New plan" }));
 
     const planDetails = screen.getByText("Hide plan details").closest("details");
     expect(planDetails).not.toBeNull();
@@ -865,7 +865,7 @@ describe("App profile request scope", () => {
 
     const switchedPlanningNavigation = screen.getByRole("navigation", { name: "Planning sections" });
     await user.click(within(switchedPlanningNavigation).getByRole("button", { name: "Training plan" }));
-    expect(await screen.findByRole("button", { name: "Create training plan" })).toBeVisible();
+    expect(await screen.findByRole("button", { name: "New plan" })).toBeVisible();
     expect(screen.queryByDisplayValue("Profile one plan draft")).not.toBeInTheDocument();
   });
 

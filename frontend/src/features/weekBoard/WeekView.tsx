@@ -1586,11 +1586,11 @@ function formatCollapsedMileageSummary(
 
   const target = week.targetMileage ?? activePlan?.weekSummaries.find((summary) => summary.weekStartDate === weekStart)?.targetMileage;
   const planWeek = activePlan?.weekSummaries.find((summary) => summary.weekStartDate === weekStart);
-  const targetLabel = target !== null && target !== undefined ? ` · target ${formatNumber(target)} mi` : "";
+  const targetLabel = target !== null && target !== undefined ? ` · ${formatNumber(target)} mi target` : "";
   const phaseLabel = planWeek?.mesocycleName && planWeek.weekIndexInMesocycle
     ? ` · ${planWeek.mesocycleName} W${planWeek.weekIndexInMesocycle}`
     : "";
-  return `Not planned yet${targetLabel}${phaseLabel}`;
+  return `Not planned${targetLabel}${phaseLabel}`;
 }
 
 function formatCollapsedWeekDetail(week: TrainingWeek | undefined) {

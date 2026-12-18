@@ -27,12 +27,6 @@ export function actualPerformedSessions(week: TrainingWeek) {
   });
 }
 
-export function weekMileageTarget(week: TrainingWeek) {
-  return week.targetMileage ?? week.goals.find(
-    (goal) => goal.isEnabled && goal.goalType === "achievement" && goal.category === "mileage"
-  )?.targetValue ?? null;
-}
-
 export function remainingPlannedMileage(week: TrainingWeek, today: string) {
   const resolvedWorkoutIds = new Set(
     (week.performedSessions ?? []).filter(

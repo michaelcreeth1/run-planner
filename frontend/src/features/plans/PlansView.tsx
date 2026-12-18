@@ -358,7 +358,7 @@ export function PlansView({
               disabled={writesBlocked || isSaving}
             >
               <Plus size={16} />
-              Create training plan
+              New plan
             </button>
           </div>
         )}
@@ -390,12 +390,12 @@ export function PlansView({
                 {planEditor.mode === "edit" && planEditor.id ? (
                   <button
                     type="button"
-                    className="ghost-button ghost-button--danger ghost-button--compact"
+                    className="ghost-button ghost-button--danger ghost-button--compact plan-form-delete"
                     disabled={writesBlocked || isSaving}
                     onClick={() => deletePlan(planEditor.id as string)}
                   >
                     <Trash2 size={15} />
-                    Delete plan
+                    <span className="plan-form-delete-label">Delete plan</span>
                   </button>
                 ) : null}
                 <button

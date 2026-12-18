@@ -41,6 +41,27 @@ describe("buildWeekContextStrip", () => {
     expect(result.segments.find((segment) => segment.id === "mileage")?.compactValue).toBe("0 mi completed");
   });
 
+  it("measures this week against the same target as the week header, not a goal copied from the schedule", () => {
+    const scheduleGoal = {
+      id: "schedule-mileage",
+      isEnabled: true,
+      goalType: "achievement",
+      category: "mileage",
+      source: "workouts",
+      targetValue: 11,
+      minAcceptable: 11,
+      maxAcceptable: null
+    } as unknown as TrainingWeek["goals"][number];
+    const result = buildWeekContextStrip({
+      plan: makePlan(),
+      currentWeek: makeWeek({ plannedMileage: 11, actualMileage: 8, goals: [scheduleGoal] }),
+      currentWeekStart: "2026-07-13",
+      today: "2026-07-09"
+    });
+    const mileage = result?.kind === "active" ? result.segments.find((segment) => segment.id === "mileage") : undefined;
+    expect(mileage?.value).toBe("8 mi completed");
+  });
+
   it("shows a plan-start hint when the current week precedes the plan", () => {
     const result = buildWeekContextStrip({
       plan: makePlan(),

@@ -1,5 +1,5 @@
 import { BarChart3, RefreshCw, TrendingUp } from "lucide-react";
-import { useState, type Dispatch, type PointerEvent, type SetStateAction } from "react";
+import { useEffect, useRef, useState, type Dispatch, type PointerEvent, type SetStateAction } from "react";
 import { Placeholder } from "../../components/shared/Placeholder";
 import type { AnalyticsPlanning, AnalyticsWeekSummary } from "../../types/domain";
 import { formatMileageProgress, formatNumber, formatShortDate } from "../../lib/formatters";
@@ -128,9 +128,28 @@ function MileageLineChart({
   weeks: AnalyticsWeekSummary[];
 }) {
   const [hoverIndex, setHoverIndex] = useState<number | null>(null);
-  const width = 960;
-  const height = 360;
-  const padding = { bottom: 42, left: 54, right: 28, top: 26 };
+  const graphicRef = useRef<HTMLDivElement>(null);
+  const [graphicWidth, setGraphicWidth] = useState(960);
+  // Draw at the chart's real width, so labels and dots keep their size on a phone instead of shrinking with it.
+  useEffect(() => {
+    const element = graphicRef.current;
+    if (!element || typeof ResizeObserver === "undefined") {
+      return;
+    }
+    const observer = new ResizeObserver(([entry]) => {
+      if (entry.contentRect.width > 0) {
+        setGraphicWidth(Math.round(entry.contentRect.width));
+      }
+    });
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, []);
+  const isCompact = graphicWidth < 600;
+  const width = Math.max(280, graphicWidth);
+  const height = isCompact ? 240 : 340;
+  const padding = isCompact
+    ? { bottom: 34, left: 38, right: 16, top: 18 }
+    : { bottom: 42, left: 54, right: 28, top: 26 };
   const chartWidth = width - padding.left - padding.right;
   const chartHeight = height - padding.top - padding.bottom;
   const maxMileage = Math.max(
@@ -230,7 +249,7 @@ function MileageLineChart({
         </div>
       </div>
 
-      <div className="mileage-chart-graphic" onPointerLeave={() => setHoverIndex(null)} onPointerMove={trackPointer}>
+      <div className="mileage-chart-graphic" ref={graphicRef} onPointerLeave={() => setHoverIndex(null)} onPointerMove={trackPointer}>
         <svg aria-hidden="true" focusable="false" viewBox={`0 0 ${width} ${height}`}>
           <rect className="mileage-chart-plot" x={padding.left} y={padding.top} width={chartWidth} height={chartHeight} rx="8" />
         {yTicks.map((tick) => {
@@ -268,10 +287,12 @@ function MileageLineChart({
         {targetPoints.map((point) => (
           <ChartPoint key={`target-${point.weekStartDate}`} kind="target" point={point} />
         ))}
-        {xTicks.map((week) => {
+        {xTicks.map((week, index) => {
           const point = chartPoint(week.weekStartDate, 0, weeks, yMax, chartWidth, chartHeight, padding);
+          // The first and last dates hug the edges, so they grow inward rather than past the chart.
+          const textAnchor = xTicks.length > 1 && index === 0 ? "start" : index === xTicks.length - 1 && xTicks.length > 1 ? "end" : "middle";
           return (
-            <text className="mileage-chart-x-label" key={week.weekStartDate} x={point.x} y={height - 14}>
+            <text className="mileage-chart-x-label" key={week.weekStartDate} style={{ textAnchor }} x={point.x} y={height - 14}>
               {week.weekStartDate === anchorWeekStartDate ? "Now" : formatShortDate(week.weekStartDate)}
             </text>
           );

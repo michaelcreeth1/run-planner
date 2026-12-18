@@ -4313,16 +4313,23 @@ dt {
 }
 
 .schedule-draft-day--earlier .schedule-day-heading {
+  min-height: 0;
   white-space: nowrap;
+}
+
+.schedule-draft-day--earlier .schedule-fixed-row {
+  margin: 0;
 }
 
 .schedule-draft-day:last-child {
   border-bottom: 0;
 }
 
+/* As tall as a day's first row (an Add button or a workout), so the day name lines up with it. */
 .schedule-day-heading {
+  align-content: center;
   display: grid;
-  padding-top: 7px;
+  min-height: 34px;
 }
 
 .schedule-day-heading strong {
@@ -4374,9 +4381,15 @@ dt {
 }
 
 @media (pointer: coarse) {
-  .schedule-day-actions button {
+  .schedule-day-actions button,
+  .schedule-day-heading {
     min-height: 44px;
   }
+}
+
+/* A day that starts with a workout lines its name up with that row instead. */
+.schedule-draft-day:has(> .schedule-draft-sessions > .schedule-draft-workout:first-child) .schedule-day-heading {
+  min-height: 32px;
 }
 
 .schedule-draft-workout {
@@ -6436,7 +6449,6 @@ article.activity-table-row:has(.activity-open-week:focus-visible) {
   box-shadow: inset 0 0 0 1px var(--border-subtle);
   display: block;
   height: auto;
-  min-height: 300px;
   width: 100%;
 }
 
@@ -7200,10 +7212,11 @@ article.activity-table-row:has(.activity-open-week:focus-visible) {
     min-height: 42px;
   }
 
+  /* The date always shows in full; a long summary gives way instead. */
   .week-preview-card {
     align-items: center;
     gap: 10px;
-    grid-template-columns: minmax(0, 1fr) auto 14px;
+    grid-template-columns: auto minmax(0, 1fr) 14px;
     min-height: 50px;
   }
 
@@ -7220,7 +7233,8 @@ article.activity-table-row:has(.activity-open-week:focus-visible) {
   .week-peek-summary {
     grid-column: 2;
     grid-row: 1;
-    justify-self: end;
+    justify-content: flex-end;
+    justify-self: stretch;
   }
 
   .week-peek-icon {
@@ -7411,22 +7425,21 @@ article.activity-table-row:has(.activity-open-week:focus-visible) {
     padding-inline: 8px;
   }
 
+  /* Two by two, so the four numbers don't push the chart off the first screen. */
   .mileage-line-chart-summary {
-    grid-template-columns: 1fr;
+    gap: 12px 0;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
   .mileage-line-chart-summary > *,
   .mileage-line-chart-summary > * + * {
     box-shadow: none;
-    padding: 8px 0 0;
+    padding: 0 10px 0 0;
   }
 
-  .mileage-line-chart-summary > * + * {
-    border-top: 1px solid var(--border-subtle);
-  }
-
-  .mileage-chart-graphic svg {
-    min-height: 240px;
+  .mileage-line-chart-summary > :nth-child(even) {
+    box-shadow: inset 1px 0 0 var(--border-subtle);
+    padding-left: 12px;
   }
 
   .load-week small {
@@ -7592,6 +7605,11 @@ article.activity-table-row:has(.activity-open-week:focus-visible) {
 
 .section-title-row span {
   color: var(--text-secondary);
+}
+
+.plans-toolbar-actions button,
+.plan-form-section-header > button {
+  white-space: nowrap;
 }
 
 .plans-toolbar-actions,
@@ -7971,13 +7989,42 @@ article.activity-table-row:has(.activity-open-week:focus-visible) {
     gap: 0.55rem;
   }
 
+  /* One row of actions across the bar, so the pinned bar stays short on a phone. */
+  .plan-form > .plan-form-header .plan-form-header-actions {
+    justify-content: stretch;
+  }
+
   .plan-form-action-buttons {
-    flex-wrap: wrap;
+    flex-wrap: nowrap;
   }
 
   .plan-form-action-buttons > button {
     flex: 1;
     justify-content: center;
+  }
+
+  .plan-form-action-buttons > .plan-form-delete {
+    flex: none;
+    padding-inline: 12px;
+  }
+
+  .plan-form-delete-label {
+    clip: rect(0 0 0 0);
+    height: 1px;
+    overflow: hidden;
+    position: absolute;
+    white-space: nowrap;
+    width: 1px;
+  }
+
+  .section-title-row {
+    align-items: flex-start;
+    display: grid;
+    gap: 2px;
+  }
+
+  .plan-form-section-header {
+    margin-bottom: 6px;
   }
 
   .plan-form-grid--plan-details {
@@ -9668,6 +9715,13 @@ article.activity-table-row:has(.activity-open-week:focus-visible) {
   display: grid;
   gap: 18px;
   padding: 28px clamp(18px, 3vw, 36px) 48px;
+}
+
+/* On a phone the page already has its margin; line up with the other pages. */
+@media (max-width: 720px) {
+  .workout-library-view {
+    padding: 0 0 32px;
+  }
 }
 
 .workout-library-header {

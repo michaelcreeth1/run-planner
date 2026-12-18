@@ -254,7 +254,7 @@ describe("PlansView", () => {
 
     renderPlansView();
 
-    await user.click(await screen.findByRole("button", { name: "Create training plan" }));
+    await user.click(await screen.findByRole("button", { name: "New plan" }));
 
     const basePhase = screen.getByRole("button", { name: "Base phase" });
     const buildPhase = screen.getByRole("button", { name: "Build phase" });
@@ -296,7 +296,7 @@ describe("PlansView", () => {
     );
     renderPlansView();
 
-    await user.click(await screen.findByRole("button", { name: "Create training plan" }));
+    await user.click(await screen.findByRole("button", { name: "New plan" }));
 
     const preview = await screen.findByRole("region", { name: "Generated week preview" });
     const row = await within(preview).findByRole("listitem");
@@ -607,7 +607,7 @@ describe("PlansView", () => {
     );
     renderPlansView();
 
-    await user.click(await screen.findByRole("button", { name: "Create training plan" }));
+    await user.click(await screen.findByRole("button", { name: "New plan" }));
 
     expect(screen.queryByLabelText("Description")).not.toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Add description" }));
@@ -692,7 +692,7 @@ describe("PlansView", () => {
     );
     renderPlansView();
 
-    await user.click(await screen.findByRole("button", { name: "Create training plan" }));
+    await user.click(await screen.findByRole("button", { name: "New plan" }));
     expect(screen.getByText("Not created yet")).toBeVisible();
     const untouched = new Event("beforeunload", { cancelable: true });
     expect(window.dispatchEvent(untouched)).toBe(true);
@@ -716,7 +716,7 @@ describe("PlansView", () => {
     );
     renderPlansView();
 
-    await user.click(await screen.findByRole("button", { name: "Create training plan" }));
+    await user.click(await screen.findByRole("button", { name: "New plan" }));
     const actions = screen.getByRole("group", { name: "Plan editor actions" });
     await user.click(within(actions).getByRole("button", { name: "Create plan" }));
 
@@ -881,7 +881,7 @@ describe("PlansView", () => {
     );
     renderPlansView();
 
-    await user.click(await screen.findByRole("button", { name: "Create training plan" }));
+    await user.click(await screen.findByRole("button", { name: "New plan" }));
     const raceSelect = screen.getByLabelText("Race");
 
     await user.selectOptions(raceSelect, autumnHalf.id);
@@ -930,7 +930,7 @@ describe("PlansView", () => {
     );
     renderPlansView();
 
-    await user.click(await screen.findByRole("button", { name: "Create training plan" }));
+    await user.click(await screen.findByRole("button", { name: "New plan" }));
     await user.selectOptions(screen.getByLabelText("Race"), "new");
     await user.type(screen.getByLabelText("Race name"), "Spring Marathon");
     fireEvent.change(screen.getByLabelText("Race day"), { target: { value: "2027-04-18" } });
@@ -961,7 +961,7 @@ describe("PlansView", () => {
     );
     renderPlansView();
 
-    await user.click(await screen.findByRole("button", { name: "Create training plan" }));
+    await user.click(await screen.findByRole("button", { name: "New plan" }));
     const actions = screen.getByRole("group", { name: "Plan editor actions" });
     await user.click(within(actions).getByRole("button", { name: "Create plan" }));
 
@@ -988,7 +988,7 @@ describe("PlansView", () => {
     );
     renderPlansView();
 
-    await user.click(await screen.findByRole("button", { name: "Create training plan" }));
+    await user.click(await screen.findByRole("button", { name: "New plan" }));
     fireEvent.change(screen.getByLabelText("Start date"), { target: { value: "2027-01-20" } });
     fireEvent.change(screen.getByLabelText("End date"), { target: { value: "2027-03-14" } });
     const actions = screen.getByRole("group", { name: "Plan editor actions" });
