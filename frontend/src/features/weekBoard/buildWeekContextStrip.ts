@@ -1,6 +1,6 @@
 import { daysBetween } from "../../lib/dates";
 import { formatMileageProgress, formatNumber, formatShortDate, formatWeekday, formatWorkoutMeta } from "../../lib/formatters";
-import { weekMileageTarget } from "../../lib/weekMetrics";
+import { explicitMileageTarget } from "../weekGoals/buildWeekCommandCenterViewModel";
 import type { TrainingPlan, TrainingWeek } from "../../types/domain";
 
 export type WeekContextSegment = {
@@ -137,7 +137,8 @@ function buildMileageSegment(currentWeek: TrainingWeek | null): WeekContextSegme
     return { id: "mileage", label: "This week", value: "…", compactValue: "…" };
   }
   const actual = currentWeek.actualMileage;
-  const target = weekMileageTarget(currentWeek);
+  // The same target the week header uses: a goal copied from the schedule only restates it.
+  const target = explicitMileageTarget(currentWeek);
   return {
     id: "mileage",
     label: "This week",

@@ -617,7 +617,7 @@ describe("WeekView workout completion", () => {
     const preview = document.querySelector<HTMLElement>('[data-week-start="2026-07-06"] .week-preview-card');
     expect(preview).not.toBeNull();
     expect(preview?.getAttribute("aria-label")).toContain("Mon —");
-    expect(preview?.getAttribute("aria-label")).toContain("Not planned yet");
+    expect(preview?.getAttribute("aria-label")).toContain("Not planned");
     expect(preview?.getAttribute("aria-label")).not.toContain("rest");
   });
 
@@ -662,7 +662,7 @@ describe("WeekView workout completion", () => {
       </QueryClientProvider>
     );
 
-    expect(screen.getByText("Not planned yet · target 28 mi · Base W1")).toBeVisible();
+    expect(screen.getByText("Not planned · 28 mi target · Base W1")).toBeVisible();
   });
 
   it("positions initial and later week selections immediately below the sticky UI", () => {

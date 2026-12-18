@@ -1,5 +1,5 @@
 import { parseDate, toDateInputValue } from "../../lib/dates";
-import { formatNumber, formatShortDate } from "../../lib/formatters";
+import { formatCompactWeekRange, formatNumber } from "../../lib/formatters";
 import { weekPurposes } from "../../lib/options";
 import { actualPerformedSessions, completedSessionCount, remainingPlannedMileage } from "../../lib/weekMetrics";
 import type { TrainingWeek, WeekGoal, WeekGoalEvaluation, WeekGoalStatus, Workout } from "../../types/domain";
@@ -115,7 +115,7 @@ export function buildWeekCommandCenterViewModel({
   return {
     weekStartDate: week.weekStartDate,
     weekEndDate: week.weekEndDate,
-    title: formatWeekRange(week.weekStartDate, week.weekEndDate),
+    title: formatCompactWeekRange(week.weekStartDate, week.weekEndDate),
     mode,
     modeLabel: modeLabel(mode),
     purposeTag: buildPurposeTag(week, isUnplanned),
@@ -865,10 +865,6 @@ function isWithinRange(value: number, goal: WeekGoal) {
 
 function goalOrder(id: string) {
   return ["mileage", "quality", "long_run", "recovery", "sessions", "strength", "custom"].indexOf(id);
-}
-
-function formatWeekRange(start: string, end: string) {
-  return `${formatShortDate(start)}-${formatShortDate(end)}`;
 }
 
 function formatWeekday(dateValue: string) {
