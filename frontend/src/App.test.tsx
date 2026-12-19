@@ -510,7 +510,7 @@ describe("App authentication states", () => {
 
     const navigation = await screen.findByRole("navigation", { name: "Primary navigation" });
     await user.click(within(navigation).getByRole("button", { name: "Progress" }));
-    await user.click(await screen.findByRole("button", { name: /Next week's projected finish/ }));
+    await user.click(await screen.findByRole("button", { name: /^Next week/ }));
 
     await waitFor(() => expect(window.location.pathname).toBe(`/week/${nextWeekStart}`));
     expect(document.querySelector(`[data-week-start="${oldestVisibleWeekStart}"]`)).toBeInTheDocument();
@@ -588,8 +588,7 @@ describe("App authentication states", () => {
     await user.type(screen.getByLabelText("Password"), "test-password");
     await user.click(screen.getByRole("button", { name: "Sign in" }));
 
-    expect(await screen.findByRole("heading", { name: "1 activity" })).toBeVisible();
-    await user.click(screen.getByRole("button", { name: "Show Morning Run in its week" }));
+    await user.click(await screen.findByRole("button", { name: "Show Morning Run in its week" }));
 
     await waitFor(() => {
       expect(window.location.pathname).toBe("/week/2026-07-13");

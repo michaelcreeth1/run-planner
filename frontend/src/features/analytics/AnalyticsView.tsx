@@ -1,8 +1,8 @@
-import { BarChart3, RefreshCw, TrendingUp } from "lucide-react";
+import { BarChart3, RefreshCw } from "lucide-react";
 import { useEffect, useRef, useState, type Dispatch, type PointerEvent, type SetStateAction } from "react";
 import { Placeholder } from "../../components/shared/Placeholder";
 import type { AnalyticsPlanning, AnalyticsWeekSummary } from "../../types/domain";
-import { formatMileageProgress, formatNumber, formatShortDate } from "../../lib/formatters";
+import { formatNumber, formatShortDate } from "../../lib/formatters";
 
 export function AnalyticsView({
   analytics,
@@ -22,7 +22,7 @@ export function AnalyticsView({
   setLookbackWeeks: Dispatch<SetStateAction<number>>;
 }) {
   if (isLoading && !analytics) {
-    return <Placeholder title="Analytics" icon={<RefreshCw size={22} />} />;
+    return <Placeholder title="Trends" icon={<RefreshCw size={22} />} />;
   }
 
   if (!analytics) {
@@ -46,30 +46,23 @@ export function AnalyticsView({
     <section className="analytics-view" aria-label="Mileage analytics">
       <section className="mileage-chart-panel" aria-label="Weekly mileage chart">
         <header className="mileage-chart-header">
-        <div>
-          <p className="eyebrow">Mileage</p>
-          <h1>Weekly mileage trend</h1>
-            <span>
-              Last {analytics.lookbackWeeks} weeks plus next {analytics.futureWeeks} planned weeks
-            </span>
-        </div>
-        <TrendingUp size={20} />
-        <div className="mileage-chart-controls" aria-label="Mileage chart timeframe">
-          <SegmentedNumberControl
-            label="History"
-            options={[8, 12, 16, 24]}
-            suffix="w"
-            value={lookbackWeeks}
-            onChange={setLookbackWeeks}
-          />
-          <SegmentedNumberControl
-            label="Planned"
-            options={[4, 8, 12]}
-            suffix="w"
-            value={futureWeeks}
-            onChange={setFutureWeeks}
-          />
-      </div>
+          <h2>Weekly mileage</h2>
+          <div className="mileage-chart-controls">
+            <SegmentedNumberControl
+              label="Past"
+              name="Weeks of history"
+              options={[8, 12, 16, 24]}
+              value={lookbackWeeks}
+              onChange={setLookbackWeeks}
+            />
+            <SegmentedNumberControl
+              label="Ahead"
+              name="Weeks ahead"
+              options={[4, 8, 12]}
+              value={futureWeeks}
+              onChange={setFutureWeeks}
+            />
+          </div>
         </header>
 
         <MileageLineChart
@@ -85,30 +78,31 @@ export function AnalyticsView({
 
 function SegmentedNumberControl({
   label,
+  name,
   onChange,
   options,
-  suffix,
   value
 }: {
   label: string;
+  name: string;
   onChange: Dispatch<SetStateAction<number>>;
   options: number[];
-  suffix: string;
   value: number;
 }) {
   return (
-    <div className="analytics-segmented-control">
-      <span>{label}</span>
+    <div className="analytics-segmented-control" role="group" aria-label={name}>
+      <span aria-hidden="true">{label}</span>
       <div>
         {options.map((option) => (
           <button
+            aria-label={`${option} weeks`}
+            aria-pressed={option === value}
             className={option === value ? "active" : ""}
             key={option}
             type="button"
             onClick={() => onChange(option)}
           >
-            {option}
-            {suffix}
+            {option}w
           </button>
         ))}
       </div>
@@ -157,7 +151,9 @@ function MileageLineChart({
     baselineMileage ?? 0,
     ...weeks.map((week) => Math.max(week.actualMileage, projectedFinish(week), week.targetMileage ?? 0))
   );
-  const yMax = Math.ceil(maxMileage / 10) * 10;
+  const yStep = niceStep(maxMileage);
+  // A little headroom, so the highest week never sits on the top edge.
+  const yMax = Math.ceil((maxMileage * 1.05) / yStep) * yStep;
   const actualPoints = weeks
     .filter((week) => week.weekStartDate < anchorWeekStartDate && week.actualMileage > 0)
     .map((week) => ({
@@ -190,11 +186,23 @@ function MileageLineChart({
   ];
   const anchorIndex = Math.max(0, weeks.findIndex((week) => week.weekStartDate === anchorWeekStartDate));
   const anchorX = padding.left + (weeks.length <= 1 ? 0 : (anchorIndex / (weeks.length - 1)) * chartWidth);
-  const yTicks = [0, yMax / 2, yMax];
-  const xTicks = weeks.filter((_, index) => index === 0 || index === weeks.length - 1 || weeks[index].weekStartDate === anchorWeekStartDate);
-  const latestActual = weeks.find((week) => week.weekStartDate === anchorWeekStartDate) ?? [...weeks].reverse().find((week) => week.actualMileage > 0);
-  const nextPlanned = weeks.find((week) => week.weekStartDate >= anchorWeekStartDate && (projectedFinish(week) > 0 || week.hasPlan));
-  const nextTarget = weeks.find((week) => week.weekStartDate >= anchorWeekStartDate && week.targetMileage !== null);
+  const yTicks = Array.from({ length: yMax / yStep + 1 }, (_, index) => index * yStep);
+  // Dates every few weeks, counted from Now so it always gets a label, spaced to fit the width.
+  const weekWidth = weeks.length <= 1 ? chartWidth : chartWidth / (weeks.length - 1);
+  const xStride = [1, 2, 4, 8, 13].find((stride) => stride * weekWidth >= (isCompact ? 64 : 84)) ?? 13;
+  const xTicks = placeDateLabels(
+    weeks
+      .map((week, index) => ({ index, week }))
+      .filter(({ index }) => (((index - anchorIndex) % xStride) + xStride) % xStride === 0)
+      .map(({ week }) => {
+        const x = chartPoint(week.weekStartDate, 0, weeks, yMax, chartWidth, chartHeight, padding).x;
+        // Dates at the edges grow inward rather than past the chart.
+        const textAnchor: "start" | "middle" | "end" = x - padding.left < 24 ? "start" : padding.left + chartWidth - x < 24 ? "end" : "middle";
+        return { isNow: week.weekStartDate === anchorWeekStartDate, label: week.weekStartDate === anchorWeekStartDate ? "Now" : formatShortDate(week.weekStartDate), textAnchor, week, x };
+      })
+  );
+  const currentWeek = weeks.find((week) => week.weekStartDate === anchorWeekStartDate) ?? null;
+  const nextWeek = weeks.find((week) => week.weekStartDate > anchorWeekStartDate) ?? null;
   const hoverWeek = hoverIndex === null ? null : weeks[hoverIndex] ?? null;
   const hoverPoints = hoverWeek ? interactivePoints.filter((point) => point.weekStartDate === hoverWeek.weekStartDate) : [];
   const hoverX = hoverWeek ? chartPoint(hoverWeek.weekStartDate, 0, weeks, yMax, chartWidth, chartHeight, padding).x : 0;
@@ -217,41 +225,40 @@ function MileageLineChart({
   return (
     <div className="mileage-line-chart">
       <div className="mileage-line-chart-summary">
-        <button
-          type="button"
-          disabled={!latestActual}
-          onClick={() => latestActual && onSelectWeek(latestActual.weekStartDate)}
-        >
-          <span>{latestActual?.weekState === "current" ? "This week" : "Latest completed week"}</span>
-          <strong>{latestActual ? formatMileageProgress(latestActual.actualMileage, latestActual.targetMileage) : "—"}</strong>
-        </button>
-        <button
-          type="button"
-          disabled={!nextPlanned}
-          onClick={() => nextPlanned && onSelectWeek(nextPlanned.weekStartDate)}
-        >
-          <span>{nextPlanned?.weekStartDate === anchorWeekStartDate ? "This week's projected finish" : "Next week's projected finish"}</span>
-          <strong>{nextPlanned ? `${formatNumber(projectedFinish(nextPlanned))} mi` : "—"}</strong>
-        </button>
-        <button
-          type="button"
-          disabled={!nextTarget}
-          onClick={() => nextTarget && onSelectWeek(nextTarget.weekStartDate)}
-        >
-          <span>{nextTarget?.weekStartDate === anchorWeekStartDate ? "This week target" : "Next target"}</span>
-          <strong className={nextTarget ? undefined : "mileage-summary-empty"}>
-            {nextTarget ? `${formatNumber(nextTarget.targetMileage ?? 0)} mi` : "None set"}
-          </strong>
-        </button>
-        <div>
-          <span>4-week baseline</span>
-          <strong>{baselineMileage !== null ? `${formatNumber(baselineMileage)} mi` : "—"}</strong>
-        </div>
+        {currentWeek ? (
+          <button type="button" onClick={() => onSelectWeek(currentWeek.weekStartDate)}>
+            <span>This week</span>
+            <strong>{formatNumber(currentWeek.actualMileage)} mi</strong>
+            <SummaryDetail
+              parts={[
+                projectedFinish(currentWeek) > currentWeek.actualMileage + 0.05 ? `Projected ${formatNumber(projectedFinish(currentWeek))} mi` : null,
+                currentWeek.targetMileage !== null ? `Target ${formatNumber(currentWeek.targetMileage)} mi` : null
+              ]}
+            />
+          </button>
+        ) : null}
+        {nextWeek ? (
+          <button type="button" onClick={() => onSelectWeek(nextWeek.weekStartDate)}>
+            <span>Next week</span>
+            <strong>{nextWeek.plannedMileage > 0 ? `${formatNumber(nextWeek.plannedMileage)} mi` : "—"}</strong>
+            <SummaryDetail
+              parts={[
+                nextWeek.plannedMileage > 0 ? "Planned" : "Nothing planned",
+                nextWeek.targetMileage !== null ? `Target ${formatNumber(nextWeek.targetMileage)} mi` : null
+              ]}
+            />
+          </button>
+        ) : null}
+        {baselineMileage !== null ? (
+          <div>
+            <span>4-week average</span>
+            <strong>{formatNumber(baselineMileage)} mi</strong>
+          </div>
+        ) : null}
       </div>
 
       <div className="mileage-chart-graphic" ref={graphicRef} onPointerLeave={() => setHoverIndex(null)} onPointerMove={trackPointer}>
         <svg aria-hidden="true" focusable="false" viewBox={`0 0 ${width} ${height}`}>
-          <rect className="mileage-chart-plot" x={padding.left} y={padding.top} width={chartWidth} height={chartHeight} rx="8" />
         {yTicks.map((tick) => {
           const y = mileageY(tick, yMax, chartHeight, padding);
           return (
@@ -287,16 +294,11 @@ function MileageLineChart({
         {targetPoints.map((point) => (
           <ChartPoint key={`target-${point.weekStartDate}`} kind="target" point={point} />
         ))}
-        {xTicks.map((week, index) => {
-          const point = chartPoint(week.weekStartDate, 0, weeks, yMax, chartWidth, chartHeight, padding);
-          // The first and last dates hug the edges, so they grow inward rather than past the chart.
-          const textAnchor = xTicks.length > 1 && index === 0 ? "start" : index === xTicks.length - 1 && xTicks.length > 1 ? "end" : "middle";
-          return (
-            <text className="mileage-chart-x-label" key={week.weekStartDate} style={{ textAnchor }} x={point.x} y={height - 14}>
-              {week.weekStartDate === anchorWeekStartDate ? "Now" : formatShortDate(week.weekStartDate)}
-            </text>
-          );
-        })}
+        {xTicks.map((tick) => (
+          <text className="mileage-chart-x-label" key={tick.week.weekStartDate} style={{ textAnchor: tick.textAnchor }} x={tick.x} y={height - 14}>
+            {tick.label}
+          </text>
+        ))}
         </svg>
         {interactivePoints.map((point) => (
           <button
@@ -324,10 +326,9 @@ function MileageLineChart({
 
       <div className="mileage-chart-legend" aria-label="Mileage chart legend">
         <span><i className="actual" /> Actual</span>
-        <span><i className="actual-to-date" /> Completed this week</span>
-        <span><i className="planned" /> Projected &amp; planned</span>
-        {targetPoints.length ? <span><i className="target" /> Plan target</span> : null}
-        {baselineMileage !== null ? <span><i className="baseline" /> Baseline</span> : null}
+        <span><i className="planned" /> Planned</span>
+        {targetPoints.length ? <span><i className="target" /> Target</span> : null}
+        {baselineMileage !== null ? <span><i className="baseline" /> 4-week average</span> : null}
       </div>
     </div>
   );
@@ -437,6 +438,52 @@ function mileageY(
   padding: { top: number }
 ) {
   return padding.top + chartHeight - (mileage / yMax) * chartHeight;
+}
+
+/** Short facts under a summary number; they sit on one line, or one per line where it is narrow. */
+function SummaryDetail({ parts }: { parts: Array<string | null> }) {
+  const present = parts.filter((part): part is string => Boolean(part));
+  if (!present.length) {
+    return null;
+  }
+  return (
+    <small>
+      {present.map((part, index) => (
+        <span key={part}>
+          {index > 0 ? <span className="mileage-summary-separator"> · </span> : null}
+          {part}
+        </span>
+      ))}
+    </small>
+  );
+}
+
+/** Drops dates that would run into Now or the date before them; Now always stays. */
+function placeDateLabels<T extends { isNow: boolean; label: string; textAnchor: "start" | "middle" | "end"; x: number }>(ticks: T[]) {
+  const span = (tick: T) => {
+    const width = tick.label.length * 6.5;
+    const left = tick.textAnchor === "start" ? tick.x : tick.textAnchor === "end" ? tick.x - width : tick.x - width / 2;
+    return { left, right: left + width };
+  };
+  const overlaps = (a: T, b: T) => {
+    const first = span(a);
+    const second = span(b);
+    return first.left < second.right + 10 && second.left < first.right + 10;
+  };
+  const now = ticks.find((tick) => tick.isNow);
+  const placed: T[] = [];
+  for (const tick of ticks) {
+    if (!tick.isNow && ((now && overlaps(tick, now)) || (placed.length && overlaps(tick, placed[placed.length - 1])))) {
+      continue;
+    }
+    placed.push(tick);
+  }
+  return placed;
+}
+
+/** A round gridline step that gives three to five lines up to the highest value. */
+function niceStep(maxValue: number) {
+  return [5, 10, 20, 25, 50, 100, 200].find((step) => Math.ceil((maxValue * 1.05) / step) <= 4) ?? 500;
 }
 
 function pointsAttribute(points: Array<{ x: number; y: number }>) {

@@ -38,6 +38,6 @@ describe("ActivitiesView", () => {
     }));
     render(<ActivitiesView activities={activities} onOpenStravaSettings={vi.fn()} onOpenActivity={vi.fn()} />);
 
-    expect(screen.getByRole("heading", { name: "100 most recent activities" })).toBeVisible();
+    expect(screen.getByText("Showing the 100 most recent")).toBeVisible();
   });
 });

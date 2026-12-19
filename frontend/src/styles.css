@@ -5745,23 +5745,58 @@ article.activity-table-row:has(.activity-open-week:focus-visible) {
     display: none;
   }
 
+  /* Name, then sport and date, then the numbers, with the arrow beside all three. */
   .activity-table-row {
-    gap: 4px 12px;
-    grid-template-columns: minmax(0, 1fr) repeat(3, auto) 40px;
-    padding: 10px 4px;
+    gap: 3px 14px;
+    grid-template-columns: repeat(3, auto) minmax(0, 1fr) 40px;
+    padding: 12px 4px;
+  }
+
+  article.activity-table-row:first-of-type {
+    border-top: 0;
   }
 
   .activity-name {
-    grid-column: 1 / -1;
+    grid-column: 1 / 5;
+    grid-row: 1;
+  }
+
+  .activity-name span {
+    display: none;
   }
 
   .activity-date {
-    font-size: 0.76rem;
+    font-size: 0.78rem;
+    grid-column: 1 / 5;
+    grid-row: 2;
+  }
+
+  .activity-col-num {
+    grid-row: 3;
+    text-align: left;
+  }
+
+  .activity-open-week {
+    grid-column: 5;
+    grid-row: 1 / 4;
   }
 
   .activity-mobile-unit {
     display: inline;
   }
+
+  /* A bare dash means nothing without the column heading. */
+  .activity-col-num--empty {
+    visibility: hidden;
+  }
+}
+
+.activity-table-note {
+  border-top: 1px solid var(--border-subtle);
+  color: var(--text-secondary);
+  font-size: 0.8rem;
+  margin: 0;
+  padding: 12px;
 }
 
 .activity-open-week {
@@ -6313,32 +6348,21 @@ article.activity-table-row:has(.activity-open-week:focus-visible) {
 }
 
 .mileage-chart-header {
-  align-items: start;
-  display: grid;
-  gap: 14px;
-  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 20px;
+  justify-content: space-between;
 }
 
-.mileage-chart-header h1 {
-  font-size: 1.55rem;
-  line-height: 1.1;
-}
-
-.mileage-chart-header span {
-  color: var(--text-secondary);
-  display: block;
-  font-size: 0.84rem;
-  font-weight: 700;
-  margin-top: 4px;
-}
-
-.mileage-chart-header > svg {
-  color: var(--primary);
-  margin-top: 3px;
+.mileage-chart-header h2 {
+  font-size: 1.2rem;
+  line-height: 1.2;
+  margin: 0;
 }
 
 .mileage-chart-controls {
-  align-items: start;
+  align-items: center;
   display: flex;
   flex-wrap: wrap;
   gap: 10px;
@@ -6346,8 +6370,9 @@ article.activity-table-row:has(.activity-open-week:focus-visible) {
 }
 
 .analytics-segmented-control {
-  display: grid;
-  gap: 5px;
+  align-items: center;
+  display: flex;
+  gap: 8px;
 }
 
 .analytics-segmented-control > span {
@@ -6395,23 +6420,36 @@ article.activity-table-row:has(.activity-open-week:focus-visible) {
   min-width: 0;
 }
 
+/* Rows shared across the items, so the numbers line up even when one label wraps. */
 .mileage-line-chart-summary {
   border-top: 1px solid var(--border-subtle);
   display: grid;
   gap: 0;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-auto-columns: minmax(0, 1fr);
+  grid-auto-flow: column;
+  grid-template-rows: auto auto auto;
   padding-top: 10px;
 }
 
 .mileage-line-chart-summary > div,
 .mileage-line-chart-summary > button {
+  align-content: start;
+  display: grid;
+  grid-row: span 3;
+  grid-template-rows: subgrid;
   min-width: 0;
+  padding-bottom: 4px;
   padding-right: 14px;
+  padding-top: 4px;
 }
 
 .mileage-line-chart-summary > * + * {
   box-shadow: inset 1px 0 0 var(--border-subtle);
   padding-left: 14px;
+}
+
+.mileage-line-chart-summary > :first-child {
+  padding-left: 0;
 }
 
 .mileage-line-chart-summary > button {
@@ -6420,8 +6458,6 @@ article.activity-table-row:has(.activity-open-week:focus-visible) {
   color: inherit;
   cursor: pointer;
   font: inherit;
-  padding-bottom: 4px;
-  padding-top: 4px;
   text-align: left;
 }
 
@@ -6440,7 +6476,7 @@ article.activity-table-row:has(.activity-open-week:focus-visible) {
   cursor: default;
 }
 
-.mileage-line-chart-summary span {
+.mileage-line-chart-summary > * > span {
   color: var(--text-secondary);
   display: block;
   font-size: 0.68rem;
@@ -6451,8 +6487,19 @@ article.activity-table-row:has(.activity-open-week:focus-visible) {
 
 .mileage-line-chart-summary strong {
   display: block;
-  font-size: 1rem;
+  font-size: 1.15rem;
   margin-top: 4px;
+}
+
+.mileage-line-chart-summary small {
+  color: var(--text-secondary);
+  display: block;
+  font-size: 0.76rem;
+  margin-top: 2px;
+}
+
+.mileage-line-chart-summary small > span {
+  white-space: nowrap;
 }
 
 .mileage-chart-graphic {
@@ -6460,16 +6507,10 @@ article.activity-table-row:has(.activity-open-week:focus-visible) {
 }
 
 .mileage-chart-graphic svg {
-  background: var(--bg-subtle);
-  border-radius: var(--radius-md);
-  box-shadow: inset 0 0 0 1px var(--border-subtle);
   display: block;
+  overflow: visible;
   height: auto;
   width: 100%;
-}
-
-.mileage-chart-plot {
-  fill: var(--bg-surface);
 }
 
 .mileage-chart-grid {
@@ -7273,16 +7314,7 @@ article.activity-table-row:has(.activity-open-week:focus-visible) {
     grid-template-columns: 1fr;
   }
 
-  .mileage-chart-header {
-    grid-template-columns: minmax(0, 1fr) auto;
-  }
-
-  .mileage-chart-header > svg {
-    justify-self: end;
-  }
-
   .mileage-chart-controls {
-    grid-column: 1 / -1;
     justify-content: flex-start;
   }
 
@@ -7433,29 +7465,25 @@ article.activity-table-row:has(.activity-open-week:focus-visible) {
     font-size: 1.22rem;
   }
 
-  .mileage-chart-header h1 {
-    font-size: 1.24rem;
-  }
-
   .load-corridor-chart {
     padding-inline: 8px;
   }
 
-  /* Two by two, so the four numbers don't push the chart off the first screen. */
-  .mileage-line-chart-summary {
-    gap: 12px 0;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+  .mileage-line-chart-summary > div,
+  .mileage-line-chart-summary > button {
+    padding-right: 8px;
   }
 
-  .mileage-line-chart-summary > *,
+  .mileage-line-chart-summary small > span {
+    display: block;
+  }
+
+  .mileage-summary-separator {
+    display: none;
+  }
+
   .mileage-line-chart-summary > * + * {
-    box-shadow: none;
-    padding: 0 10px 0 0;
-  }
-
-  .mileage-line-chart-summary > :nth-child(even) {
-    box-shadow: inset 1px 0 0 var(--border-subtle);
-    padding-left: 12px;
+    padding-left: 10px;
   }
 
   .load-week small {
@@ -9600,11 +9628,6 @@ article.activity-table-row:has(.activity-open-week:focus-visible) {
 .workout-library-header .primary-button {
   flex-shrink: 0;
   white-space: nowrap;
-}
-
-.mileage-summary-empty {
-  color: var(--text-secondary);
-  font-weight: 500;
 }
 
 .workout-library-header h2 {
