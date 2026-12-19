@@ -1,7 +1,10 @@
 import { CalendarPlus, Pencil, X } from "lucide-react";
 import { useRef, useState } from "react";
 import { useModalDialog } from "../../hooks/useModalDialog";
-import { formatPrescriptionBlock, labelForWorkoutType } from "../../lib/formatters";
+import { formatApproxDuration, formatNumber, formatPrescriptionBlock, labelForWorkoutType } from "../../lib/formatters";
+import { prescriptionTotals } from "../../lib/prescriptions";
+import { useProfileId } from "../../lib/profileContext";
+import { useTrainingPaceEstimateQuery } from "../../lib/queries";
 import type { WorkoutTemplate } from "../../types/domain";
 import type { SessionTypeOption } from "../../lib/options";
 import { SessionPicker } from "./SessionPicker";
@@ -25,12 +28,19 @@ export function AddSessionDialog({ date, onClose, onQuickSession, onSelect }: {
 }
 
 export function WorkoutTemplatePreview({ template }: { template: WorkoutTemplate }) {
+  const paceEstimate = useTrainingPaceEstimateQuery(useProfileId()).data;
+  const totals = prescriptionTotals(template.prescription, {
+    easyPaceSecondsPerMile: paceEstimate?.easyPaceSecondsPerMile,
+    workoutType: template.workoutType
+  });
   return (
     <div className="workout-template-preview">
-      <span>{labelForWorkoutType(template.workoutType)}</span>
+      <span>
+        {labelForWorkoutType(template.workoutType)} · {totals.distanceComplete ? "" : "~"}{formatNumber(totals.estimatedDistance / 1609.344)} mi · {totals.durationComplete ? "" : "~"}{formatApproxDuration(totals.estimatedDuration)}
+      </span>
+      <section><h3>Steps</h3><ol>{template.prescription.blocks.map((block, index) => <li key={block.id ?? index}>{formatPrescriptionBlock(block)}</li>)}</ol></section>
       {template.purpose ? <section><h3>Purpose</h3><p>{template.purpose}</p></section> : null}
       {template.instructions ? <section><h3>Instructions</h3><p>{template.instructions}</p></section> : null}
-      <section><h3>Workout structure</h3><ol>{template.prescription.blocks.map((block, index) => <li key={block.id ?? index}>{formatPrescriptionBlock(block)}</li>)}</ol></section>
     </div>
   );
 }
@@ -50,7 +60,7 @@ export function ScheduleTemplateDialog({ template, initialDate, isSaving, error,
   return (
     <div className="editor-backdrop">
       <aside aria-label={`Schedule ${template.name}`} aria-modal="true" className="editor-panel session-picker-panel" ref={dialogRef} role="dialog" tabIndex={-1}>
-        <header><div><span>Schedule workout</span><h2>{template.name}</h2></div><button aria-label="Close scheduling" className="icon-button" disabled={isSaving} type="button" onClick={dismiss}><X size={18} /></button></header>
+        <header><h2>Schedule {template.name}</h2><button aria-label="Close scheduling" className="icon-button" disabled={isSaving} type="button" onClick={dismiss}><X size={18} /></button></header>
         <form aria-busy={isSaving} onSubmit={(event) => { event.preventDefault(); if (!isSaving && date) onSchedule(date); }}>
           <div className="session-picker-body">
             {error ? <p role="alert" className="settings-note settings-note--danger">{error}</p> : null}

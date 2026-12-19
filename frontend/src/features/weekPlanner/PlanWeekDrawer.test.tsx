@@ -442,7 +442,7 @@ describe("PlanWeekDrawer", () => {
     expect(picker).not.toBeInTheDocument();
     expect(useSaved).toHaveFocus();
     await user.click(useSaved);
-    expect(await screen.findByText("Threshold · 3.1 mi")).toBeVisible();
+    expect(await screen.findByText(/^Threshold · 3\.1 mi · ~?\d+ min$/)).toBeVisible();
     expect(screen.queryByRole("button", { name: /Quick session/ })).not.toBeInTheDocument();
     if (librarySize === 1) {
       expect(screen.queryByLabelText("Search saved workouts")).not.toBeInTheDocument();
