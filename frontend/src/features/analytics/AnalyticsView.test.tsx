@@ -20,6 +20,21 @@ const analytics: AnalyticsPlanning = {
 };
 
 describe("AnalyticsView chart controls", () => {
+  it("marks the chosen timeframe and changes it", async () => {
+    const user = userEvent.setup();
+    const setLookbackWeeks = vi.fn();
+    render(
+      <AnalyticsView analytics={analytics} futureWeeks={4} isLoading={false} lookbackWeeks={12} onSelectWeek={vi.fn()} setFutureWeeks={vi.fn()} setLookbackWeeks={setLookbackWeeks} />
+    );
+
+    const past = screen.getByRole("group", { name: "Weeks of history" });
+    expect(within(past).getByRole("button", { name: "12 weeks" })).toHaveAttribute("aria-pressed", "true");
+    expect(within(past).getByRole("button", { name: "24 weeks" })).toHaveAttribute("aria-pressed", "false");
+    await user.click(within(past).getByRole("button", { name: "24 weeks" }));
+    expect(setLookbackWeeks).toHaveBeenCalledWith(24);
+    expect(within(screen.getByRole("group", { name: "Weeks ahead" })).getByRole("button", { name: "4 weeks" })).toHaveAttribute("aria-pressed", "true");
+  });
+
   it("uses native buttons for chart points while keeping the SVG decorative", async () => {
     const user = userEvent.setup();
     const onSelectWeek = vi.fn();
@@ -32,8 +47,10 @@ describe("AnalyticsView chart controls", () => {
     await user.click(actualPoint);
 
     expect(onSelectWeek).toHaveBeenCalledWith("2026-07-06");
-    expect(screen.getByText("This week's projected finish")).toBeVisible();
-    expect(screen.getByText("This week target")).toBeVisible();
+    expect(screen.getByRole("button", { name: "This week 0 mi Projected 22 mi · Target 28 mi" })).toBeVisible();
+    const summary = container.querySelector(".mileage-line-chart-summary") as HTMLElement;
+    expect(within(summary).getByText("4-week average").nextSibling).toHaveTextContent("20 mi");
+    expect(screen.queryByText("Next week")).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Open target mileage of 28 miles for week of Jul 13" })).toBeVisible();
   });
 

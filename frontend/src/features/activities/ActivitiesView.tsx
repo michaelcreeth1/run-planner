@@ -19,16 +19,6 @@ export function ActivitiesView({
 }) {
   return (
     <section className="activities-view">
-      <header>
-        <div>
-          <p className="eyebrow">Imported activities</p>
-          <h2>
-            {activities.length >= ACTIVITY_LIST_LIMIT
-              ? `${ACTIVITY_LIST_LIMIT} most recent activities`
-              : `${activities.length} ${activities.length === 1 ? "activity" : "activities"}`}
-          </h2>
-        </div>
-      </header>
       {activities.length === 0 ? (
         <div className="activities-empty-state">
           <Link size={22} aria-hidden="true" />
@@ -55,12 +45,15 @@ export function ActivitiesView({
               <strong>{activity.name}</strong>
               <span>{activity.sportType}</span>
             </div>
-            <span className="activity-date">{formatDateTime(activity.startDateLocal)}</span>
+            <span className="activity-date">
+              <span className="activity-mobile-unit">{activity.sportType} · </span>
+              {formatDateTime(activity.startDateLocal)}
+            </span>
             <span className="activity-col-num">
               {activity.distanceMiles.toFixed(1)}<span className="activity-mobile-unit"> mi</span>
             </span>
             <span className="activity-col-num">{formatPace(activity.movingTime, activity.distanceMiles)}</span>
-            <span className="activity-col-num">
+            <span className={`activity-col-num${activity.averageHeartrate ? "" : " activity-col-num--empty"}`}>
               {activity.averageHeartrate ? <>{Math.round(activity.averageHeartrate)}<span className="activity-mobile-unit"> bpm</span></> : "–"}
             </span>
             <button
@@ -74,6 +67,9 @@ export function ActivitiesView({
             </button>
           </article>
         ))}
+        {activities.length >= ACTIVITY_LIST_LIMIT ? (
+          <p className="activity-table-note">Showing the {ACTIVITY_LIST_LIMIT} most recent</p>
+        ) : null}
       </div>
       )}
     </section>
