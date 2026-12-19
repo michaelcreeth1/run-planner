@@ -710,7 +710,7 @@ function WorkoutDetailDialog({
           ) : null}
           {showsStructure ? (
             <section>
-              <h3>Workout structure</h3>
+              <h3>Steps</h3>
               <ol className="workout-detail-blocks">
                 {blocks.map((block, index) => (
                   <li key={block.id ?? `${block.kind}-${index}`}>{formatPrescriptionBlock(block)}</li>

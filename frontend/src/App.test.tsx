@@ -339,12 +339,12 @@ describe("App authentication states", () => {
     await user.click(within(preview).getByRole("button", { name: "Edit" }));
     expect(screen.queryByRole("dialog", { name: "Threshold builder saved workout details" })).not.toBeInTheDocument();
     expect(screen.getAllByRole("dialog")).toHaveLength(1);
-    expect(screen.getByRole("heading", { name: "Edit library workout" })).toBeVisible();
+    expect(screen.getByRole("heading", { name: "Edit workout" })).toBeVisible();
     expect(screen.queryByText("Use a short, searchable name.")).not.toBeInTheDocument();
     const title = screen.getByLabelText("Title");
     await user.clear(title);
     await user.type(title, "Cruise intervals");
-    await user.click(screen.getByRole("button", { name: "Save to library" }));
+    await user.click(screen.getByRole("button", { name: "Save" }));
 
     await waitFor(() => expect(onUpdate).toHaveBeenCalledWith(
       expect.objectContaining({ name: "Cruise intervals", expectedVersion: 1 })
@@ -1014,7 +1014,7 @@ describe("App mutation handling", () => {
     resolveSave(HttpResponse.json({ detail: "Workout endpoint failed." }, { status: 503 }));
 
     expect(await screen.findByRole("alert")).toHaveTextContent("Workout endpoint failed.");
-    expect(screen.getByRole("heading", { name: "Edit workout" })).toBeVisible();
+    expect(screen.getByRole("heading", { name: "Edit session" })).toBeVisible();
     expect(screen.getByLabelText("Title")).toHaveValue("Updated easy five");
     expect(screen.getByRole("button", { name: "Save" })).toBeEnabled();
   });
@@ -1188,8 +1188,8 @@ describe("App mutation handling", () => {
 
     await user.click(await screen.findByRole("button", { name: `View ${workout.title}` }));
     await user.click(within(screen.getByRole("dialog", { name: `${workout.title} workout details` })).getByRole("button", { name: "Edit" }));
-    expect(screen.getByRole("button", { name: "Save to workout library" })).toBeVisible();
-    await user.click(screen.getByRole("button", { name: "Save to workout library" }));
+    expect(screen.getByRole("button", { name: "Save to library" })).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Save to library" }));
 
     await waitFor(() => expect(onSaveToLibrary).toHaveBeenCalledWith(expect.objectContaining({
       name: "Easy five",
@@ -1197,8 +1197,8 @@ describe("App mutation handling", () => {
       purpose: "Aerobic support"
     })));
     expect(onSaveToLibrary.mock.calls[0][0]).not.toHaveProperty("expectedVersion");
-    expect(screen.getByRole("heading", { name: "Edit workout" })).toBeVisible();
-    expect(screen.getByRole("button", { name: "Saved to workout library" })).toBeDisabled();
+    expect(screen.getByRole("heading", { name: "Edit session" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "Saved to library" })).toBeDisabled();
   });
 
   it("guards duplicate workout actions and reports a failed duplicate", async () => {

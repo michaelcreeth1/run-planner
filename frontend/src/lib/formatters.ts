@@ -92,6 +92,15 @@ export function formatNumber(value: number) {
   return Number.isInteger(rounded) ? String(rounded) : rounded.toFixed(1);
 }
 
+// Estimated workout lengths read as "52 min" or "1 hr 5 min"; seconds would claim precision they don't have.
+export function formatApproxDuration(seconds: number) {
+  const minutes = Math.max(1, Math.round(seconds / 60));
+  if (minutes < 60) return `${minutes} min`;
+  const hours = Math.floor(minutes / 60);
+  const rest = minutes % 60;
+  return rest ? `${hours} hr ${rest} min` : `${hours} hr`;
+}
+
 export function formatMileageProgress(completed: number, target: number | null) {
   return target === null
     ? `${formatNumber(completed)} mi completed`

@@ -1,12 +1,12 @@
-import { ArrowDown, ArrowUp, Check, ChevronDown, ChevronUp, Copy, Library, Plus, Repeat2, Save, Trash2, X } from "lucide-react";
+import { ArrowDown, ArrowUp, Check, ChevronDown, ChevronUp, Copy, Library, Pencil, Plus, Repeat2, Save, Trash2, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import type { FormEvent } from "react";
+import type { FormEvent, InputHTMLAttributes } from "react";
 import { useModalDialog } from "../../hooks/useModalDialog";
-import { formatNumber, formatShortDate, formatWeekday } from "../../lib/formatters";
+import { formatApproxDuration, formatNumber, formatPrescriptionBlock, formatShortDate, formatWeekday } from "../../lib/formatters";
 import type { PerformedSession, PrescriptionBlock, PrescriptionStep, TrainingPaceEstimate, Workout, WorkoutForm } from "../../types/domain";
 import { sessionTypeForWorkout, sessionTypeGroups, sessionTypes } from "../../lib/options";
 import { isStructuredPrescription, prescriptionTotals } from "../../lib/prescriptions";
-import { durationMinutesInput, formatDurationSeconds, formatPaceSeconds, recalculateWorkoutMetrics, type WorkoutMetricField } from "../../lib/workoutMetrics";
+import { durationMinutesInput, recalculateWorkoutMetrics, type WorkoutMetricField } from "../../lib/workoutMetrics";
 
 export function WorkoutEditor({
   editor,
@@ -63,13 +63,18 @@ export function WorkoutEditor({
       workoutType: editor.workoutType
     })
     : null;
-  const paceSampleDescription = trainingPaceEstimate?.sampleSize
-    ? `${trainingPaceEstimate.sampleSize} recent ${trainingPaceEstimate.source === "recent_runs" ? "non-workout " : "easy "}run${trainingPaceEstimate.sampleSize === 1 ? "" : "s"}`
-    : null;
 
   useEffect(() => {
     setSavedToLibrary(false);
   }, [editor]);
+
+  // Starting or removing intervals swaps the control that was clicked, so put focus where the work continues.
+  const pendingFocusRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!pendingFocusRef.current) return;
+    drawerRef.current?.querySelector<HTMLElement>(pendingFocusRef.current)?.focus();
+    pendingFocusRef.current = null;
+  });
 
   function handleClose() {
     if (isBusy) {
@@ -228,45 +233,38 @@ export function WorkoutEditor({
     return path.map((index) => index + 1).join(".");
   }
 
-  function structureSummary(blocks: PrescriptionBlock[]) {
-    const { steps, repeats } = countStructure(blocks);
-    return `${steps} ${steps === 1 ? "segment" : "segments"}${repeats ? ` · ${repeats} repeat ${repeats === 1 ? "set" : "sets"}` : ""}`;
-  }
-
-  function countStructure(blocks: PrescriptionBlock[]): { steps: number; repeats: number } {
-    return blocks.reduce((total, block) => {
-      if (block.kind === "step") return { steps: total.steps + 1, repeats: total.repeats };
-      const nested = countStructure(block.steps);
-      return { steps: total.steps + nested.steps, repeats: total.repeats + nested.repeats + 1 };
-    }, { steps: 0, repeats: 0 });
-  }
-
-  function displayValue(step: PrescriptionStep) {
+  function setStepAmount(path: number[], step: PrescriptionStep, amount: number) {
     if (step.extent === "distance") {
-      const divisor = step.displayUnit === "km" ? 1000 : step.displayUnit === "m" ? 1 : 1609.344;
-      return String(Math.round(((step.distanceMeters ?? 0) / divisor) * 100) / 100);
-    }
-    if (step.extent === "duration") {
-      return String(step.displayUnit === "min" ? (step.durationSeconds ?? 0) / 60 : step.durationSeconds ?? 0);
-    }
-    return "";
-  }
-
-  function setStepExtent(path: number[], step: PrescriptionStep, extent: PrescriptionStep["extent"]) {
-    if (extent === "distance") updateStep(path, { extent, distanceMeters: 1609.344, durationSeconds: null, displayUnit: "mi" });
-    else if (extent === "duration") updateStep(path, { extent, distanceMeters: null, durationSeconds: 300, displayUnit: "min" });
-    else updateStep(path, { extent, distanceMeters: null, durationSeconds: null, displayUnit: null });
-  }
-
-  function setStepValue(path: number[], step: PrescriptionStep, value: string) {
-    const number = Number(value);
-    if (!Number.isFinite(number) || number <= 0) return;
-    if (step.extent === "distance") {
-      const multiplier = step.displayUnit === "km" ? 1000 : step.displayUnit === "m" ? 1 : 1609.344;
-      updateStep(path, { distanceMeters: number * multiplier });
+      updateStep(path, { distanceMeters: amount * metersPerUnit(step.displayUnit) });
     } else if (step.extent === "duration") {
-      updateStep(path, { durationSeconds: Math.round(number * (step.displayUnit === "min" ? 60 : 1)) });
+      updateStep(path, { durationSeconds: Math.round(amount * (step.displayUnit === "sec" ? 1 : 60)) });
     }
+  }
+
+  // The number a runner typed stays put when they pick its unit: "400" then "m" means 400 m.
+  function setStepUnit(path: number[], step: PrescriptionStep, unit: StepUnit) {
+    if (unit === "open") {
+      updateStep(path, { extent: "open", distanceMeters: null, durationSeconds: null, displayUnit: null });
+      return;
+    }
+    const typed = step.extent === "open" ? 0 : stepAmount(step);
+    const amount = typed > 0 ? typed : defaultAmountForUnit[unit];
+    if (unit === "min" || unit === "sec") {
+      updateStep(path, { extent: "duration", displayUnit: unit, distanceMeters: null, durationSeconds: Math.round(amount * (unit === "sec" ? 1 : 60)) });
+    } else {
+      updateStep(path, { extent: "distance", displayUnit: unit, durationSeconds: null, distanceMeters: amount * metersPerUnit(unit) });
+    }
+  }
+
+  function stepTools(path: number[], index: number, count: number, label: string) {
+    return (
+      <div className="workout-step__tools">
+        <button aria-label={`Move ${label} up`} disabled={index === 0} type="button" onClick={() => moveBlock(path, -1)}><ArrowUp size={15} /></button>
+        <button aria-label={`Move ${label} down`} disabled={index === count - 1} type="button" onClick={() => moveBlock(path, 1)}><ArrowDown size={15} /></button>
+        <button aria-label={`Duplicate ${label}`} type="button" onClick={() => duplicateBlock(path)}><Copy size={15} /></button>
+        <button className="workout-step__remove" aria-label={`Remove ${label}`} type="button" onClick={() => removeBlock(path)}><Trash2 size={15} /></button>
+      </div>
+    );
   }
 
   function renderBlocks(blocks: PrescriptionBlock[], parentPath: number[] = []) {
@@ -277,131 +275,115 @@ export function WorkoutEditor({
           const path = [...parentPath, index];
           const number = blockNumber(path);
           if (block.kind === "step") {
+            const label = `step ${number}`;
+            const unit: StepUnit = block.extent === "open" ? "open" : block.displayUnit ?? (block.extent === "duration" ? "min" : "mi");
             return (
-              <article className="workout-step" key={block.id ?? `step-${number}`}>
-                <header className="workout-step__header">
-                  <strong>Segment {number}</strong>
-                  <div className="workout-step__tools">
-                    <button aria-label={`Move segment ${number} earlier`} disabled={index === 0} type="button" onClick={() => moveBlock(path, -1)}><ArrowUp size={16} /></button>
-                    <button aria-label={`Move segment ${number} later`} disabled={index === blocks.length - 1} type="button" onClick={() => moveBlock(path, 1)}><ArrowDown size={16} /></button>
-                    <button aria-label={`Duplicate segment ${number}`} type="button" onClick={() => duplicateBlock(path)}><Copy size={16} /></button>
-                    <button className="workout-step__remove" aria-label={`Remove segment ${number}`} type="button" onClick={() => removeBlock(path)}><Trash2 size={16} /></button>
-                  </div>
-                </header>
-                <div className="workout-step__fields">
-                  <label><span>Role</span><select aria-label={`Segment ${number} role`} value={block.role} onChange={(event) => updateStep(path, { role: event.target.value as PrescriptionStep["role"] })}>
-                    <option value="warmup">Warm-up</option><option value="work">Work</option><option value="recovery">Recovery</option><option value="cooldown">Cool-down</option><option value="other">Other</option>
-                  </select></label>
-                  <label><span>Extent</span><select aria-label={`Segment ${number} extent`} value={block.extent} onChange={(event) => setStepExtent(path, block, event.target.value as PrescriptionStep["extent"])}>
-                    <option value="distance">Distance</option><option value="duration">Duration</option><option value="open">Open-ended</option>
-                  </select></label>
-                  {block.extent === "open" ? <p className="workout-step__open">No fixed distance or duration.</p> : <label className="workout-step__amount"><span>Amount</span><span className="workout-step__amount-fields">
-                    <input aria-label={`Segment ${number} amount`} min="0" step="0.1" type="number" value={displayValue(block)} onChange={(event) => setStepValue(path, block, event.target.value)} />
-                    <select aria-label={`Segment ${number} unit`} value={block.displayUnit ?? "mi"} onChange={(event) => updateStep(path, { displayUnit: event.target.value as PrescriptionStep["displayUnit"] })}>
-                      {block.extent === "distance" ? <><option value="mi">mi</option><option value="km">km</option><option value="m">m</option></> : <><option value="min">min</option><option value="sec">sec</option></>}
-                    </select>
-                  </span></label>}
-                  <label className="workout-step__guidance"><span>Target or guidance</span><input aria-label={`Segment ${number} guidance`} placeholder="Easy effort, threshold pace, HR ceiling…" value={block.primaryTarget?.guidance ?? ""} onChange={(event) => updateStep(path, { primaryTarget: event.target.value ? { kind: "guidance", guidance: event.target.value } : null })} /></label>
-                </div>
-              </article>
+              <div className="workout-step" key={block.id ?? `step-${number}`} role="group" aria-label={`Step ${number}`}>
+                <select className="workout-step__role" aria-label={`Step ${number} role`} value={block.role} onChange={(event) => updateStep(path, { role: event.target.value as PrescriptionStep["role"] })}>
+                  <option value="warmup">Warm-up</option><option value="work">Work</option><option value="recovery">Recovery</option><option value="cooldown">Cool-down</option><option value="other">Other</option>
+                </select>
+                <span className={`workout-step__amount${block.extent === "open" ? " workout-step__amount--open" : ""}`}>
+                  {block.extent === "open" ? null : (
+                    <DraftNumberInput aria-label={`Step ${number} amount`} value={stepAmount(block)} onCommit={(amount) => setStepAmount(path, block, amount)} />
+                  )}
+                  <select aria-label={`Step ${number} unit`} value={unit} onChange={(event) => setStepUnit(path, block, event.target.value as StepUnit)}>
+                    <option value="mi">mi</option><option value="km">km</option><option value="m">m</option><option value="min">min</option><option value="sec">sec</option><option value="open">Open-ended</option>
+                  </select>
+                </span>
+                <input className="workout-step__guidance" aria-label={`Step ${number} target`} placeholder="Target (optional)" value={block.primaryTarget?.guidance ?? ""} onChange={(event) => updateStep(path, { primaryTarget: event.target.value ? { kind: "guidance", guidance: event.target.value } : null })} />
+                {stepTools(path, index, blocks.length, label)}
+              </div>
             );
           }
 
           return (
-            <article className="workout-repeat" key={block.id ?? `repeat-${number}`}>
-              <header className="workout-repeat__header">
-                <span className="workout-repeat__title">
-                  <label className="workout-repeat__badge">
-                    <Repeat2 aria-hidden="true" size={16} />
-                    <input
-                      aria-label={`Repeat set ${number} repetitions`}
-                      min="1"
-                      max="100"
-                      type="number"
-                      value={block.repetitions}
-                      onChange={(event) => updateBlockAtPath(path, (item) => item.kind === "repeat" ? { ...item, repetitions: Math.max(1, Number(event.target.value)) } : item)}
-                    />
-                    <span aria-hidden="true">×</span>
-                  </label>
-                  <strong>Repeat set {number}</strong>
-                </span>
-                <div className="workout-step__tools">
-                  <button aria-label={`Move repeat set ${number} earlier`} disabled={index === 0} type="button" onClick={() => moveBlock(path, -1)}><ArrowUp size={16} /></button>
-                  <button aria-label={`Move repeat set ${number} later`} disabled={index === blocks.length - 1} type="button" onClick={() => moveBlock(path, 1)}><ArrowDown size={16} /></button>
-                  <button aria-label={`Duplicate repeat set ${number}`} type="button" onClick={() => duplicateBlock(path)}><Copy size={16} /></button>
-                  <button className="workout-step__remove" aria-label={`Remove repeat set ${number}`} type="button" onClick={() => removeBlock(path)}><Trash2 size={16} /></button>
-                </div>
-              </header>
+            <div className="workout-repeat" key={block.id ?? `repeat-${number}`} role="group" aria-label={`Repeat ${number}`}>
+              <div className="workout-repeat__header">
+                <label className="workout-repeat__count">
+                  <span>Repeat</span>
+                  <DraftNumberInput
+                    aria-label={`Repeat ${number} times`}
+                    integer
+                    max={100}
+                    value={block.repetitions}
+                    onCommit={(repetitions) => updateBlockAtPath(path, (item) => item.kind === "repeat" ? { ...item, repetitions } : item)}
+                  />
+                  <span>times</span>
+                </label>
+                {stepTools(path, index, blocks.length, `repeat ${number}`)}
+              </div>
               <div className="workout-repeat__sequence">
-                <div className="workout-repeat__sequence-heading">
-                  <strong>Repeat these</strong>
-                  <span>{block.steps.length} {block.steps.length === 1 ? "part" : "parts"}</span>
-                </div>
                 {renderBlocks(block.steps, path)}
                 <div className="workout-repeat__actions">
-                  <button type="button" onClick={() => addBlock(path, newStep())}><Plus size={16} /> Add segment</button>
-                  <button type="button" onClick={() => addBlock(path, newRepeatGroup())}><Repeat2 size={16} /> Add repeat set inside</button>
+                  <button type="button" onClick={() => addBlock(path, newStep())}><Plus size={15} /> Add step</button>
+                  <button type="button" onClick={() => addBlock(path, newRepeatGroup())}><Repeat2 size={15} /> Add repeat</button>
                 </div>
               </div>
-            </article>
+            </div>
           );
         })}
       </div>
     );
   }
 
-  const workoutDetails = (
-    <div className="workout-details__content">
-      {mode === "scheduled" && !hasStructuredPrescription ? (
-        <>
-          <label className="workout-details__pace">
-            <span>Pace (/mi)</span>
-            <input
-              pattern="[0-9]+(:[0-5][0-9])?"
-              placeholder="8:30"
-              title="Enter pace as minutes:seconds per mile"
-              value={editor.plannedPace}
-              onChange={(event) => setMetric("plannedPace", event.target.value)}
-            />
-          </label>
-        </>
-      ) : null}
-      <section className={`workout-structure${structureOpen ? " workout-structure--open" : ""}`} aria-label="Workout structure">
-        <div className="workout-structure__heading">
-          <div>
-            <h3>Workout structure</h3>
+  function startIntervals() {
+    if (!editor.prescription?.blocks.length) {
+      setEditor({ ...editor, prescription: { blocks: [newStep("warmup")] } });
+    }
+    setStructureOpen(true);
+    pendingFocusRef.current = ".workout-step__role";
+  }
+
+  function removeIntervals() {
+    if (hasStructuredPrescription && !window.confirm("Remove all steps from this workout?")) return;
+    setEditor({ ...editor, prescription: null });
+    setStructureOpen(false);
+    pendingFocusRef.current = ".workout-add-intervals";
+  }
+
+  const showStructure = Boolean(editor.prescription?.blocks.length) && (hasStructuredPrescription || structureOpen);
+  const structureSection = showStructure && editor.prescription ? (
+    <section className="workout-structure" aria-label="Workout steps">
+      <div className="workout-structure__heading">
+        <h3>Steps</h3>
+        <button className="workout-structure__toggle" type="button" aria-expanded={structureOpen} onClick={() => setStructureOpen((open) => !open)}>
+          {structureOpen ? <ChevronUp size={16} /> : <Pencil size={14} />}
+          {structureOpen ? "Done" : "Edit"}
+        </button>
+      </div>
+      {structureOpen ? (
+        <div className="workout-structure__editor">
+          {renderBlocks(editor.prescription.blocks)}
+          <div className="workout-structure__actions">
+            <button type="button" onClick={() => addBlock([], newStep())}><Plus size={15} /> Add step</button>
+            <button type="button" onClick={() => addBlock([], newRepeatGroup())}><Repeat2 size={15} /> Add repeat</button>
+            <button className="workout-structure__clear" type="button" onClick={removeIntervals}>Remove intervals</button>
           </div>
-          {editor.prescription ? (
-            <button className="workout-structure__toggle" type="button" aria-expanded={structureOpen} onClick={() => setStructureOpen((open) => !open)}>
-              {structureOpen ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
-              {structureOpen ? "Hide" : "Edit"}
-            </button>
-          ) : (
-            <button className="workout-structure__toggle" type="button" onClick={() => {
-              setEditor({ ...editor, prescription: { blocks: [newStep("warmup")] } });
-              setStructureOpen(true);
-            }}>
-              <Plus size={16} /> Add intervals
-            </button>
-          )}
         </div>
-        {editor.prescription && !structureOpen ? (
-          <p className="workout-structure__summary">{structureSummary(editor.prescription.blocks)}</p>
-        ) : null}
-        {editor.prescription && structureOpen ? (
-          <div className="workout-structure__editor">
-            {renderBlocks(editor.prescription.blocks)}
-            <div className="workout-structure__actions">
-              <button type="button" onClick={() => addBlock([], newStep())}><Plus size={16} /> Add segment</button>
-              <button type="button" onClick={() => addBlock([], newRepeatGroup())}><Repeat2 size={16} /> Add repeat set</button>
-              <button className="workout-structure__clear" type="button" onClick={() => {
-                setEditor({ ...editor, prescription: null });
-                setStructureOpen(false);
-              }}>Use simple workout</button>
-            </div>
-          </div>
-        ) : null}
-      </section>
+      ) : (
+        <ol className="workout-structure__summary">
+          {editor.prescription.blocks.map((block, index) => <li key={block.id ?? index}>{formatPrescriptionBlock(block)}</li>)}
+        </ol>
+      )}
+    </section>
+  ) : (
+    <button className="workout-add-intervals" type="button" onClick={startIntervals}><Plus size={15} /> Add intervals</button>
+  );
+
+  const workoutDetails = (
+    <div className={`workout-details__content${mode === "template" ? " workout-details__content--flat" : ""}`}>
+      {mode === "scheduled" && !hasStructuredPrescription ? (
+        <label className="workout-details__pace">
+          <span>Pace (/mi)</span>
+          <input
+            pattern="[0-9]+(:[0-5][0-9])?"
+            placeholder="8:30"
+            title="Enter pace as minutes:seconds per mile"
+            value={editor.plannedPace}
+            onChange={(event) => setMetric("plannedPace", event.target.value)}
+          />
+        </label>
+      ) : null}
       <label>
         <span>Purpose</span>
         <input
@@ -481,7 +463,7 @@ export function WorkoutEditor({
         tabIndex={-1}
       >
         <header>
-          <h2>{stravaMatchOnly ? "Edit Strava match" : editor.id ? `Edit ${mode === "template" ? "library workout" : "workout"}` : `New ${mode === "template" ? "library workout" : "workout"}`}</h2>
+          <h2>{stravaMatchOnly ? "Edit Strava match" : `${editor.id ? "Edit" : "New"} ${mode === "template" ? "workout" : "session"}`}</h2>
           <div className="workout-editor-header-actions">
             {stravaMatchOnly ? (
               <button
@@ -506,7 +488,7 @@ export function WorkoutEditor({
               <div className="workout-editor-basics">{stravaMatchField}</div>
             </>
           ) : <>
-          <div className="workout-editor-basics">
+          <div className={`workout-editor-basics${mode === "template" ? " workout-editor-basics--template" : ""}`}>
             {mode === "scheduled" ? <label>
               <span>Date</span>
               <input
@@ -565,33 +547,20 @@ export function WorkoutEditor({
                     );
                   }}
                 />
-                <small className="field-help">Separate tags with commas.</small>
               </label>
             ) : null}
             {mode === "scheduled" ? stravaMatchField : null}
           </div>
           {derivedTotals ? (
             <section className="workout-derived-totals" aria-label="Totals from workout structure">
-              <header>
-                <strong>Estimated workout totals</strong>
-                <span>Calculated from every segment.</span>
-              </header>
-              <div className="workout-derived-totals__grid">
-                <div className="workout-derived-total">
-                  <span>Distance</span>
-                  <strong>{derivedTotals.distanceComplete ? "" : "~"}{Math.round((derivedTotals.estimatedDistance / 1609.344) * 100) / 100} mi</strong>
-                  <small>{derivedTotals.distanceComplete ? "Exact from structure" : "Estimated"}</small>
-                </div>
-                <div className="workout-derived-total">
-                  <span>Time</span>
-                  <strong>{derivedTotals.durationComplete ? "" : "~"}{formatDurationSeconds(derivedTotals.estimatedDuration)}</strong>
-                  <small>{derivedTotals.durationComplete ? "Exact from structure" : "Estimated"}</small>
-                </div>
+              <div>
+                <span>Distance</span>
+                <strong>{derivedTotals.distanceComplete ? "" : "~"}{formatNumber(derivedTotals.estimatedDistance / 1609.344)} mi</strong>
               </div>
-              <p>
-                Uses {formatPaceSeconds(trainingPaceEstimate?.easyPaceSecondsPerMile ?? 600)}/mi for easy running
-                {paceSampleDescription ? ` based on ${paceSampleDescription}` : ""}.
-              </p>
+              <div>
+                <span>Time</span>
+                <strong>{derivedTotals.durationComplete ? "" : "~"}{formatApproxDuration(derivedTotals.estimatedDuration)}</strong>
+              </div>
             </section>
           ) : (
             <>
@@ -636,12 +605,13 @@ export function WorkoutEditor({
               ) : null}
             </>
           )}
+          {structureSection}
           {mode === "scheduled" ? (
             <section className={`workout-details${detailsOpen ? " workout-details--open" : ""}`}>
               <button className="workout-details__toggle" type="button" aria-expanded={detailsOpen} onClick={() => setDetailsOpen((open) => !open)}>
                 <span>
                   <strong>More options</strong>
-                  <small>{hasStructuredPrescription ? "Purpose, instructions, notes" : "Pace, intervals, purpose, notes"}</small>
+                  <small>{hasStructuredPrescription ? "Purpose, instructions, notes" : "Pace, purpose, notes"}</small>
                 </span>
                 {detailsOpen ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
               </button>
@@ -653,17 +623,13 @@ export function WorkoutEditor({
             {mode === "scheduled" && editor.id && onSaveToLibrary ? (
               <button className="secondary" disabled={isBusy || savedToLibrary} type="button" onClick={saveToLibrary}>
                 {savedToLibrary ? <Check size={17} /> : <Library size={17} />}
-                <span>{isSavingToLibrary ? "Saving to library…" : savedToLibrary ? "Saved to workout library" : "Save to workout library"}</span>
+                <span>{isSavingToLibrary ? "Saving to library…" : savedToLibrary ? "Saved to library" : "Save to library"}</span>
               </button>
             ) : null}
             <button className="primary" disabled={isBusy} type="submit">
               <Save size={17} />
               <span>
-                {isSaving
-                  ? "Saving…"
-                  : mode === "template"
-                    ? "Save to library"
-                    : combiningWith ? "Save and combine runs" : "Save"}
+                {isSaving ? "Saving…" : combiningWith ? "Save and combine runs" : "Save"}
               </span>
             </button>
           </div> : null}
@@ -699,4 +665,60 @@ function combinedDistanceLabel(left: PerformedSession, right: PerformedSession) 
   const leftMiles = sessionMiles(left);
   const rightMiles = sessionMiles(right);
   return leftMiles && rightMiles ? `${formatNumber(Math.round((leftMiles + rightMiles) * 10) / 10)} mi ` : "";
+}
+
+type StepUnit = "mi" | "km" | "m" | "min" | "sec" | "open";
+
+const defaultAmountForUnit: Record<Exclude<StepUnit, "open">, number> = { mi: 1, km: 1, m: 400, min: 5, sec: 30 };
+
+function metersPerUnit(unit: PrescriptionStep["displayUnit"]) {
+  return unit === "km" ? 1000 : unit === "m" ? 1 : 1609.344;
+}
+
+function stepAmount(step: PrescriptionStep) {
+  if (step.extent === "distance") {
+    return Math.round(((step.distanceMeters ?? 0) / metersPerUnit(step.displayUnit)) * 100) / 100;
+  }
+  if (step.extent === "duration") {
+    return step.displayUnit === "sec" ? step.durationSeconds ?? 0 : Math.round(((step.durationSeconds ?? 0) / 60) * 100) / 100;
+  }
+  return 0;
+}
+
+// Keeps what the runner is typing (an empty field, "0.") while only valid numbers reach the workout.
+function DraftNumberInput({ integer = false, max, value, onCommit, onBlur, ...props }: {
+  integer?: boolean;
+  max?: number;
+  value: number;
+  onCommit: (value: number) => void;
+} & Omit<InputHTMLAttributes<HTMLInputElement>, "value" | "onChange" | "type" | "max">) {
+  const [text, setText] = useState(String(value));
+  const [committed, setCommitted] = useState(value);
+  if (committed !== value) {
+    setCommitted(value);
+    if (Number(text) !== value) setText(String(value));
+  }
+  return (
+    <input
+      {...props}
+      inputMode={integer ? "numeric" : "decimal"}
+      max={max}
+      min={integer ? 1 : 0}
+      step={integer ? 1 : "any"}
+      type="number"
+      value={text}
+      onBlur={(event) => {
+        setText(String(value));
+        onBlur?.(event);
+      }}
+      onChange={(event) => {
+        const next = event.target.value;
+        setText(next);
+        const number = Number(next);
+        if (next.trim() && Number.isFinite(number) && number > 0 && (!integer || Number.isInteger(number)) && (max === undefined || number <= max)) {
+          onCommit(number);
+        }
+      }}
+    />
+  );
 }

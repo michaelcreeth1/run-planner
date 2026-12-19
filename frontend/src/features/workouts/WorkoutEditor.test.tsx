@@ -448,17 +448,14 @@ describe("WorkoutEditor", () => {
       />
     );
 
-    expect(screen.queryByText("1 segment")).not.toBeInTheDocument();
-    expect(screen.queryByLabelText("Segment 1 role")).not.toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "Workout steps" })).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("Step 1 role")).not.toBeInTheDocument();
+    expect(screen.getByLabelText("Miles")).toHaveValue(10);
 
-    await user.click(screen.getByRole("button", { name: /More options/ }));
+    await user.click(screen.getByRole("button", { name: "Add intervals" }));
 
-    expect(screen.getByText("1 segment")).toBeVisible();
-
-    await user.click(screen.getByRole("button", { name: "Edit" }));
-
-    expect(screen.getByLabelText("Segment 1 role")).toBeVisible();
-    expect(screen.getByRole("button", { name: "Use simple workout" })).toBeVisible();
+    expect(screen.getByLabelText("Step 1 amount")).toHaveValue(10);
+    expect(screen.getByRole("button", { name: "Remove intervals" })).toBeVisible();
   });
 
   it("shows repeat children, supports nested groups, and omits final-recovery controls", async () => {
@@ -507,25 +504,24 @@ describe("WorkoutEditor", () => {
     expect(screen.queryByLabelText("Duration (minutes)")).not.toBeInTheDocument();
     expect(screen.queryByLabelText("Pace (/mi)")).not.toBeInTheDocument();
     const totals = screen.getByRole("region", { name: "Totals from workout structure" });
-    expect(within(totals).getByText("~3.09 mi")).toBeVisible();
-    expect(within(totals).getByText("~0:28:22")).toBeVisible();
-    expect(within(totals).getAllByText("Estimated")).toHaveLength(2);
-    await user.click(screen.getByRole("button", { name: /More options/ }));
-    await user.click(screen.getByRole("button", { name: "Edit" }));
+    expect(within(totals).getByText("~3.1 mi")).toBeVisible();
+    expect(within(totals).getByText("~28 min")).toBeVisible();
 
-    expect(screen.getByText("Repeat these")).toBeVisible();
-    const repetitions = screen.getByLabelText("Repeat set 1 repetitions");
+    // The steps are the workout, so they show without opening More options.
+    const steps = screen.getByRole("region", { name: "Workout steps" });
+    expect(within(steps).getByText(/^4 × 1 km Work/)).toBeVisible();
+    await user.click(within(steps).getByRole("button", { name: "Edit" }));
+
+    const repetitions = screen.getByLabelText("Repeat 1 times");
     expect(repetitions).toHaveValue(4);
-    expect(repetitions.closest(".workout-repeat__badge")).not.toBeNull();
-    expect(screen.queryByText("Repetitions")).not.toBeInTheDocument();
-    expect(screen.getByLabelText("Segment 1.1 role")).toHaveValue("work");
-    expect(screen.getByLabelText("Segment 1.2 role")).toHaveValue("recovery");
+    expect(screen.getByLabelText("Step 1.1 role")).toHaveValue("work");
+    expect(screen.getByLabelText("Step 1.2 role")).toHaveValue("recovery");
     expect(screen.queryByText("Include recovery after final repetition")).not.toBeInTheDocument();
 
-    await user.click(screen.getByRole("button", { name: "Add repeat set inside" }));
-    expect(screen.getByLabelText("Repeat set 1.3 repetitions")).toHaveValue(5);
-    expect(screen.getByLabelText("Segment 1.3.1 role")).toHaveValue("work");
-    await user.selectOptions(screen.getByLabelText("Segment 1.3.1 role"), "cooldown");
+    await user.click(within(screen.getByRole("group", { name: "Repeat 1" })).getAllByRole("button", { name: "Add repeat" })[0]);
+    expect(screen.getByLabelText("Repeat 1.3 times")).toHaveValue(5);
+    expect(screen.getByLabelText("Step 1.3.1 role")).toHaveValue("work");
+    await user.selectOptions(screen.getByLabelText("Step 1.3.1 role"), "cooldown");
     await user.click(screen.getByRole("button", { name: "Save" }));
 
     const savedRepeat = onSave.mock.calls[0][0].prescription.blocks[0];
@@ -546,5 +542,99 @@ describe("WorkoutEditor", () => {
         })]
       })
     }));
+  });
+
+  it("lets a step's amount and a repeat count be cleared and retyped", async () => {
+    const user = userEvent.setup();
+    const onSave = vi.fn();
+    render(
+      <EditorHarness
+        initialEditor={{
+          ...defaultForm("2026-07-13"),
+          prescription: {
+            blocks: [{
+              kind: "repeat",
+              repetitions: 4,
+              recoveryAfterFinal: false,
+              notes: "",
+              steps: [{
+                kind: "step",
+                role: "work",
+                extent: "distance",
+                distanceMeters: 1609.344,
+                displayUnit: "mi",
+                supportingTargets: [],
+                notes: ""
+              }]
+            }]
+          }
+        }}
+        onSave={onSave}
+        onClose={vi.fn()}
+      />
+    );
+
+    await user.click(within(screen.getByRole("region", { name: "Workout steps" })).getByRole("button", { name: "Edit" }));
+    const repetitions = screen.getByLabelText("Repeat 1 times");
+    await user.clear(repetitions);
+    expect(repetitions).toHaveValue(null);
+    await user.type(repetitions, "6");
+    expect(repetitions).toHaveValue(6);
+
+    const amount = screen.getByLabelText("Step 1.1 amount");
+    await user.clear(amount);
+    await user.type(amount, "0.5");
+    expect(amount).toHaveValue(0.5);
+
+    // Picking a unit keeps the number that was typed.
+    await user.clear(amount);
+    await user.type(amount, "400");
+    await user.selectOptions(screen.getByLabelText("Step 1.1 unit"), "m");
+    expect(screen.getByLabelText("Step 1.1 amount")).toHaveValue(400);
+
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    const savedRepeat = onSave.mock.calls[0][0].prescription.blocks[0];
+    expect(savedRepeat.repetitions).toBe(6);
+    expect(savedRepeat.steps[0]).toMatchObject({ extent: "distance", distanceMeters: 400, displayUnit: "m" });
+  });
+
+  it("reverts an amount left empty to the step's last valid value", async () => {
+    const user = userEvent.setup();
+    render(
+      <EditorHarness
+        initialEditor={{
+          ...defaultForm("2026-07-13"),
+          prescription: {
+            blocks: [
+              { kind: "step", role: "warmup", extent: "duration", durationSeconds: 600, displayUnit: "min", supportingTargets: [], notes: "" },
+              { kind: "step", role: "work", extent: "distance", distanceMeters: 3218.688, displayUnit: "mi", supportingTargets: [], notes: "" }
+            ]
+          }
+        }}
+        onSave={vi.fn()}
+        onClose={vi.fn()}
+      />
+    );
+
+    await user.click(within(screen.getByRole("region", { name: "Workout steps" })).getByRole("button", { name: "Edit" }));
+    const amount = screen.getByLabelText("Step 1 amount");
+    expect(amount).toHaveValue(10);
+    await user.clear(amount);
+    await user.tab();
+    expect(amount).toHaveValue(10);
+  });
+
+  it("moves focus to the first step when intervals start and back when they are removed", async () => {
+    const user = userEvent.setup();
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
+    render(<EditorHarness onSave={vi.fn()} onClose={vi.fn()} />);
+
+    await user.click(screen.getByRole("button", { name: "Add intervals" }));
+    expect(screen.getByLabelText("Step 1 role")).toHaveFocus();
+
+    await user.click(screen.getByRole("button", { name: "Remove intervals" }));
+    expect(confirm).toHaveBeenCalledWith("Remove all steps from this workout?");
+    expect(screen.getByRole("button", { name: "Add intervals" })).toHaveFocus();
+    confirm.mockRestore();
   });
 });

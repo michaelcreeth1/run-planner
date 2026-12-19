@@ -1,7 +1,7 @@
 import { AlertCircle, Plus, Search } from "lucide-react";
 import { useEffect, useState } from "react";
 import { fetchJson } from "../../lib/api";
-import { formatNumber, formatShortDate, formatWeekday, labelForWorkoutType } from "../../lib/formatters";
+import { formatApproxDuration, formatNumber, formatShortDate, formatWeekday, labelForWorkoutType } from "../../lib/formatters";
 import { sessionTypes, type SessionTypeOption } from "../../lib/options";
 import { prescriptionTotals } from "../../lib/prescriptions";
 import type { TrainingPaceEstimate, WorkoutTemplate } from "../../types/domain";
@@ -67,7 +67,7 @@ export function SessionPicker({ date, disabled = false, id, onQuickSession, onSe
           <h3>Saved workouts</h3>
         </>
       ) : null}
-      {onQuickSession || templates.length > INLINE_SEARCH_THRESHOLD ? (
+      {templates.length > INLINE_SEARCH_THRESHOLD ? (
         <label className="workout-library-search">
           <Search size={17} aria-hidden="true" />
           <input aria-label="Search saved workouts" disabled={disabled} placeholder="Search saved workouts" value={search} onChange={(event) => setSearch(event.target.value)} />
@@ -83,7 +83,7 @@ export function SessionPicker({ date, disabled = false, id, onQuickSession, onSe
             const totals = prescriptionTotals(template.prescription, { easyPaceSecondsPerMile: paceEstimate?.easyPaceSecondsPerMile, workoutType: template.workoutType });
             return (
               <button key={template.id} disabled={disabled} type="button" onClick={() => onSelect(template, paceEstimate?.easyPaceSecondsPerMile)}>
-                <span><strong>{template.name}</strong><small>{labelForWorkoutType(template.workoutType)} · {totals.distanceComplete ? "" : "~"}{formatNumber(totals.estimatedDistance / 1609.344)} mi</small></span>
+                <span><strong>{template.name}</strong><small>{labelForWorkoutType(template.workoutType)} · {totals.distanceComplete ? "" : "~"}{formatNumber(totals.estimatedDistance / 1609.344)} mi · {totals.durationComplete ? "" : "~"}{formatApproxDuration(totals.estimatedDuration)}</small></span>
                 {onQuickSession ? <Plus size={16} aria-hidden="true" /> : <small aria-hidden="true">Add</small>}
               </button>
             );
